@@ -29,12 +29,12 @@ def check_required_env_variables() -> None:
 
 
 def is_url_host_allowed(host: str) -> bool:
-    """True when ALLOWED_URL_HOSTS is "*" or lists this host (exact match, any case).
+    """True when MARKDOWN_URL_ALLOWED_HOSTS is "*" or lists this host (exact match, any case).
 
-    An empty ALLOWED_URL_HOSTS allows no host, so URL uploads are refused.
+    An empty MARKDOWN_URL_ALLOWED_HOSTS allows no host, so URL uploads are refused.
     """
     allowed_hosts = []
-    for allowed_host in settings.ALLOWED_URL_HOSTS.split(","):
+    for allowed_host in settings.MARKDOWN_URL_ALLOWED_HOSTS.split(","):
         if allowed_host.strip():
             allowed_hosts.append(allowed_host.strip().lower())
 

@@ -1,5 +1,6 @@
 import uvicorn
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 from starlette.concurrency import run_in_threadpool
 from app.api.v1.api import api_router
@@ -62,6 +63,14 @@ app = FastAPI(
     lifespan=lifespan,
     root_path=root_path_config,
     default_response_class=CustomJSONResponse
+)
+
+allowed_origins = [origin.strip() for origin in settings.ALLOWED_HOST.split(",") if origin.strip()]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=allowed_origins,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 app.include_router(api_router, prefix="/api")

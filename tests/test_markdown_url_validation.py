@@ -33,58 +33,58 @@ def use_fake_server(monkeypatch, handler):
 
 class TestIsUrlHostAllowed:
     def test_star_allows_any_host(self, monkeypatch):
-        monkeypatch.setattr(settings, "ALLOWED_URL_HOSTS", "*")
+        monkeypatch.setattr(settings, "MARKDOWN_URL_ALLOWED_HOSTS", "*")
         assert is_url_host_allowed("anything.example.com")
         assert is_url_host_allowed("localhost")
 
     def test_listed_host_is_allowed_any_case_and_spacing(self, monkeypatch):
-        monkeypatch.setattr(settings, "ALLOWED_URL_HOSTS", f" other.org , {ALLOWED_HOST.upper()} ")
+        monkeypatch.setattr(settings, "MARKDOWN_URL_ALLOWED_HOSTS", f" other.org , {ALLOWED_HOST.upper()} ")
         assert is_url_host_allowed(ALLOWED_HOST)
         assert is_url_host_allowed("Other.Org")
 
     def test_unlisted_hosts_are_refused(self, monkeypatch):
-        monkeypatch.setattr(settings, "ALLOWED_URL_HOSTS", ALLOWED_HOST)
+        monkeypatch.setattr(settings, "MARKDOWN_URL_ALLOWED_HOSTS", ALLOWED_HOST)
         assert not is_url_host_allowed("localhost")
         assert not is_url_host_allowed("169.254.169.254")
         assert not is_url_host_allowed(f"sub.{ALLOWED_HOST}")
 
     def test_empty_setting_refuses_every_host(self, monkeypatch):
-        monkeypatch.setattr(settings, "ALLOWED_URL_HOSTS", "")
+        monkeypatch.setattr(settings, "MARKDOWN_URL_ALLOWED_HOSTS", "")
         assert not is_url_host_allowed(ALLOWED_HOST)
 
 
 class TestMarkdownUrlUploadCheck:
     def test_allowed_host_passes_and_url_is_stripped(self, monkeypatch):
-        monkeypatch.setattr(settings, "ALLOWED_URL_HOSTS", ALLOWED_HOST)
+        monkeypatch.setattr(settings, "MARKDOWN_URL_ALLOWED_HOSTS", ALLOWED_HOST)
         _, _, _, _, metadata = validate_markdown_url(f"  https://{ALLOWED_HOST}/doc.md  ")
         assert metadata["markdown_url"] == f"https://{ALLOWED_HOST}/doc.md"
 
     def test_unlisted_host_is_refused_with_400(self, monkeypatch):
-        monkeypatch.setattr(settings, "ALLOWED_URL_HOSTS", ALLOWED_HOST)
+        monkeypatch.setattr(settings, "MARKDOWN_URL_ALLOWED_HOSTS", ALLOWED_HOST)
         with pytest.raises(HTTPException) as error:
             validate_markdown_url("http://localhost:6333/collections")
         assert error.value.status_code == 400
         assert "localhost" in error.value.detail
 
     def test_user_info_trick_is_checked_against_the_real_host(self, monkeypatch):
-        monkeypatch.setattr(settings, "ALLOWED_URL_HOSTS", ALLOWED_HOST)
+        monkeypatch.setattr(settings, "MARKDOWN_URL_ALLOWED_HOSTS", ALLOWED_HOST)
         with pytest.raises(HTTPException) as error:
             validate_markdown_url(f"http://{ALLOWED_HOST}@169.254.169.254/latest/meta-data/")
         assert error.value.status_code == 400
         assert "169.254.169.254" in error.value.detail
 
     def test_star_allows_any_host(self, monkeypatch):
-        monkeypatch.setattr(settings, "ALLOWED_URL_HOSTS", "*")
+        monkeypatch.setattr(settings, "MARKDOWN_URL_ALLOWED_HOSTS", "*")
         _, _, _, _, metadata = validate_markdown_url("http://internal-docs.local/page")
         assert metadata["markdown_url"] == "http://internal-docs.local/page"
 
     def test_http_and_https_are_both_accepted(self, monkeypatch):
-        monkeypatch.setattr(settings, "ALLOWED_URL_HOSTS", ALLOWED_HOST)
+        monkeypatch.setattr(settings, "MARKDOWN_URL_ALLOWED_HOSTS", ALLOWED_HOST)
         validate_markdown_url(f"http://{ALLOWED_HOST}/doc.md")
         validate_markdown_url(f"https://{ALLOWED_HOST}/doc.md")
 
     def test_other_schemes_are_still_refused(self, monkeypatch):
-        monkeypatch.setattr(settings, "ALLOWED_URL_HOSTS", "*")
+        monkeypatch.setattr(settings, "MARKDOWN_URL_ALLOWED_HOSTS", "*")
         with pytest.raises(HTTPException) as error:
             validate_markdown_url(f"ftp://{ALLOWED_HOST}/doc.md")
         assert error.value.status_code == 400

@@ -51,7 +51,7 @@ class URLTextExtractor:
             # Fetch content from URL using async HTTP client
             async with httpx.AsyncClient(timeout=self.timeout, follow_redirects=False) as client:
                 async with client.stream("GET", url, headers=self.headers) as response:
-                    # A redirect could send the service to a host outside ALLOWED_URL_HOSTS.
+                    # A redirect could send the service to a host outside MARKDOWN_URL_ALLOWED_HOSTS.
                     if response.is_redirect:
                         raise HTTPException(
                             status_code=400,
