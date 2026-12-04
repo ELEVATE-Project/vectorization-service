@@ -78,12 +78,16 @@ def ask_llm_for_expansions(query: str, candidates: List[str]) -> Dict[str, List[
         logger.warning(f"[ACRONYM_LLM] AI service call failed, search goes on without it: {e}")
         return {}
 
-    arguments = _read_tool_arguments(response)
-    if arguments is None:
-        logger.warning(f"[ACRONYM_LLM] AI service answer is empty or not valid JSON: {str(response)[:500]}")
+    try:
+        arguments = _read_tool_arguments(response)
+        if arguments is None:
+            logger.warning(f"[ACRONYM_LLM] AI service answer is empty or not valid JSON: {str(response)[:500]}")
+            return {}
+        llm_expansions = _clean_llm_results(arguments, candidates)
+    except (AttributeError, TypeError, KeyError, IndexError) as e:
+        # An answer with an unexpected shape (e.g. "choices": [null]) must not fail the search.
+        logger.warning(f"[ACRONYM_LLM] AI service answer has an unexpected shape, search goes on without it: {e}")
         return {}
-
-    llm_expansions = _clean_llm_results(arguments, candidates)
     logger.info(f"[ACRONYM_LLM] answer: {llm_expansions}")
     return llm_expansions
 
@@ -117,7 +121,11 @@ def _read_tool_arguments(response: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 
 def _clean_llm_results(arguments: Dict[str, Any], candidates: List[str]) -> Dict[str, List[str]]:
-    """Keep only answers for words we asked about; trim, dedupe and cap their full forms."""
+    """Keep only answers for words we asked about; trim, dedupe and cap their full forms.
+
+    [] only for a clear is_acronym=false. A broken answer, or a "yes" with no usable full
+    form, is left out, so it is not negative-cached and a later search asks again.
+    """
     results = arguments.get("results")
     if not isinstance(results, list):
         logger.warning(f"[ACRONYM_LLM] answer has no results list: {str(arguments)[:500]}")
@@ -132,9 +140,17 @@ def _clean_llm_results(arguments: Dict[str, Any], candidates: List[str]) -> Dict
             logger.info(f"[ACRONYM_LLM] ignored answer for {word!r}: not a candidate")
             continue
 
+        is_acronym = result.get("is_acronym")
+        if is_acronym is False:
+            llm_expansions[word] = []
+            continue
+        if is_acronym is not True:
+            logger.info(f"[ACRONYM_LLM] ignored answer for {word!r}: is_acronym is not true or false")
+            continue
+
         expansions: List[str] = []
         raw_expansions = result.get("expansions")
-        if result.get("is_acronym") is True and isinstance(raw_expansions, list):
+        if isinstance(raw_expansions, list):
             seen = set()
             for raw_expansion in raw_expansions:
                 if not isinstance(raw_expansion, str):
@@ -145,5 +161,8 @@ def _clean_llm_results(arguments: Dict[str, Any], candidates: List[str]) -> Dict
                     continue
                 seen.add(expansion.lower())
                 expansions.append(expansion)
+        if not expansions:
+            logger.info(f"[ACRONYM_LLM] ignored answer for {word!r}: no usable full form")
+            continue
         llm_expansions[word] = expansions[:settings.ACRONYM_LLM_MAX_EXPANSIONS]
     return llm_expansions

@@ -160,6 +160,8 @@ When an upload, replace or upsert sends `metadata.markdown_url`, the service fet
 - `http://` URLs are allowed, so their content can be read or changed on the way.
 - **A wrong host list fails quietly for background callers.** If `MARKDOWN_URL_ALLOWED_HOSTS` leaves out the host a caller's markdown files are served from, every upload with a `markdown_url` from that caller gets `400` and is not indexed. A caller that uploads in a background job may still show the upload as successful.
 - **`ALLOWED_HOST` does not control who can call the API.** Only browsers follow CORS, and even then the request still reaches the service; the browser only hides the answer from a page on another origin. The open routes (search and read) can still be called from Postman, curl or any server.
+- **With `ACRONYM_LLM_ENABLED=true`, open search can add acronyms that all users get.** An acronym the AI service finds is saved as `pending` and used by every later search before an admin reviews it. A query written to trick the model could save a wrong full form for a word. The prompt treats the query as untrusted data, but this is not a guarantee; review `GET /api/acronyms?status=pending` and reject wrong rows with `PATCH /api/acronyms/{acronym}/status`.
+- **No limit on AI service calls.** Each search with new unknown words makes one AI service call. The negative cache stops repeated words, but a caller that sends new words every time can make many calls and use up the gateway quota. Rate limiting is planned for a later release.
 
 ---
 
@@ -171,8 +173,11 @@ When an upload, replace or upsert sends `metadata.markdown_url`, the service fet
 
 **Frontend origins:** set `ALLOWED_HOST=` (empty) and restart to block every browser origin, as in 2.2.0.
 
-**Code back to 2.2.x:** the 2.2.x code reads `is_active`, so downgrade the migration first, then deploy the old code:
+**Code back to 2.2.x:** the 2.2.x code reads `is_active`, so downgrade the migration first, clear the acronym cache, then deploy the old code:
 ```bash
 alembic downgrade 5b7dea819fa4
+redis-cli -n <REDIS_DB> --scan --pattern 'acronym:*' | xargs -r redis-cli -n <REDIS_DB> del
 ```
 `active` rows get `is_active=true`; `pending`, `inactive` and `rejected` rows get `is_active=false`. The `status` and `source` values are lost.
+
+The cache step is needed because Redis still holds the full forms of `pending` acronyms, and the 2.2.x code trusts the cache and reloads only active rows at startup; without it, unreviewed LLM acronyms keep changing search for up to `REDIS_CACHE_TTL` (24 hours). The 2.2.x code refills the cache with active acronyms when it starts. The pattern does not match the `acronym_llm_negative:*` keys, which the 2.2.x code never reads.

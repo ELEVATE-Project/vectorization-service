@@ -17,7 +17,7 @@ has a `# Acronym:` comment, and every acronym log line starts with `[ACRONYM]`.
 | `app/services/prioritized_search_service.py` | The search; acronym steps are `if acronym_query:` blocks |
 | `app/validations/acronym.py` | Checks for the bulk upload CSV (header and rows) |
 | `app/validations/generic.py` | Token comparison and the startup check of required environment variables |
-| `app/api/v1/endpoints/acronyms.py` | `GET /api/acronyms`, `POST /api/acronyms/bulkUpload`, and the admin `approve` and `deactivate` routes |
+| `app/api/v1/endpoints/acronyms.py` | `GET /api/acronyms`, `POST /api/acronyms/bulkUpload`, and the admin `PATCH /api/acronyms/{acronym}/status` route |
 | `app/constants/constants.py`, `messages.py` | Regex patterns, method names, CSV columns; API messages |
 
 ## Search flow
@@ -326,8 +326,10 @@ candidates are kept.
 - The system prompt (same structure as the commons search prompt: numbered rules,
   examples, a final check list) asks, for each candidate, if it is an acronym in
   Indian school education, and for at most `ACRONYM_LLM_MAX_EXPANSIONS` official full
-  forms: national-level meanings first, then state-level ones. The query picks the
-  meaning. Normal words, names, places, products, typos, other-field acronyms,
+  forms: national-level meanings first, then state-level ones. The answer is saved
+  for the word and reused by every later search, so it must not depend on one query:
+  the AI gives every common school-education meaning, and the query only orders
+  them (best fit first) and never drops one. Normal words, names, places, products, typos, other-field acronyms,
   meanings of one school or district only, and unsure words must be marked as not
   acronyms; standard units every district or block has (such as block resource
   centres) are allowed. The query is sent as untrusted data.
