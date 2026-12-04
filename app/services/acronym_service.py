@@ -17,6 +17,19 @@ from app.validations.acronym import validate_acronym_row
 logger = logging.getLogger(__name__)
 
 
+class AcronymNotFoundError(Exception):
+    """No acronym_mapping row has this key."""
+
+
+class AcronymStatusChangeError(Exception):
+    """The acronym's current status does not allow the requested change."""
+
+    def __init__(self, acronym: str, current_status: str):
+        super().__init__(f"{acronym} is {current_status}")
+        self.acronym = acronym
+        self.current_status = current_status
+
+
 def _cache_key(acronym: str) -> str:
     return f"{const.ACRONYM_CACHE_KEY_PREFIX}:{acronym}"
 
@@ -92,15 +105,18 @@ def get_expansions_batch(acronyms: List[str]) -> Dict[str, List[str]]:
     if not missing:
         return result
 
-    # Ask Postgres about every word Redis did not know, in one query; only active
-    # acronyms count. On success the code below caches each answer (a meaning, or
+    # Ask Postgres about every word Redis did not know, in one query; only active and
+    # pending acronyms count. On success the code below caches each answer (a meaning, or
     # "not an acronym"). If Postgres fails, search goes on without these acronyms and
     # the failure is remembered briefly (see except). The connection is always closed.
     db = SessionLocal()
     try:
         mappings = (
             db.query(AcronymMapping)
-            .filter(AcronymMapping.acronym.in_(missing), AcronymMapping.is_active.is_(True))
+            .filter(
+                AcronymMapping.acronym.in_(missing),
+                AcronymMapping.status.in_(const.ACRONYM_SEARCHABLE_STATUSES),
+            )
             .all()
         )
     except Exception as e:
@@ -176,7 +192,7 @@ def invalidate_cache(acronyms: List[str]) -> bool:
 
 
 def load_acronym_cache() -> bool:
-    """Write every active acronym to the cache in one pipelined write.
+    """Write every active and pending acronym to the cache in one pipelined write.
 
     Called at startup (warm-up) and after each bulk upload. Overwrites on purpose, so it
     also repairs keys changed outside the upload API (migrations, SQL fixes).
@@ -190,7 +206,11 @@ def load_acronym_cache() -> bool:
     try:
         db = SessionLocal()
         try:
-            mappings = db.query(AcronymMapping).filter(AcronymMapping.is_active.is_(True)).all()
+            mappings = (
+                db.query(AcronymMapping)
+                .filter(AcronymMapping.status.in_(const.ACRONYM_SEARCHABLE_STATUSES))
+                .all()
+            )
         finally:
             db.close()
 
@@ -255,14 +275,15 @@ def bulk_upsert(rows: List[dict]) -> Tuple[List[str], List[str], List[str], List
         # Acronym -> True if inserted, False if an existing row was changed.
         inserted: Dict[str, bool] = {}
 
-        # Active rows: insert new acronyms, overwrite existing ones.
+        # Active rows: insert new acronyms, overwrite existing ones. A user upload also
+        # takes over a row the LLM found. New rows get source = user from the column default.
         for start in range(0, len(to_upsert), batch_size):
             stmt = pg_insert(acronym_table).values([
                 {
                     "acronym": acronym,
                     "expansions": valid_by_acronym[acronym]["expansions"],
                     "description": valid_by_acronym[acronym]["description"],
-                    "is_active": True,
+                    "status": const.STATUS_ACTIVE,
                     "created_at": now,
                     "updated_at": now,
                 }
@@ -273,7 +294,8 @@ def bulk_upsert(rows: List[dict]) -> Tuple[List[str], List[str], List[str], List
                 set_={
                     "expansions": stmt.excluded.expansions,
                     "description": stmt.excluded.description,
-                    "is_active": stmt.excluded.is_active,
+                    "status": stmt.excluded.status,
+                    "source": const.SOURCE_USER,
                     "updated_at": stmt.excluded.updated_at,
                 },
             )
@@ -289,7 +311,7 @@ def bulk_upsert(rows: List[dict]) -> Tuple[List[str], List[str], List[str], List
             stmt = (
                 sa.update(acronym_table)
                 .where(acronym_table.c.acronym.in_(to_deactivate[start:start + batch_size]))
-                .values(is_active=False, updated_at=now)
+                .values(status=const.STATUS_INACTIVE, updated_at=now)
                 .returning(acronym_table.c.acronym)
             )
             inserted.update({row.acronym: False for row in db.execute(stmt)})
@@ -315,21 +337,108 @@ def bulk_upsert(rows: List[dict]) -> Tuple[List[str], List[str], List[str], List
     return created, updated, deactivated, errors
 
 
+def save_llm_acronyms(expansions_by_acronym: Dict[str, List[str]]) -> List[str]:
+    """Insert the acronyms the LLM found as pending rows (source llm); returns the ones inserted.
+
+    An acronym that already has a row is skipped, so the LLM never changes a user row or an
+    admin's decision. Raises on a database error.
+    """
+    if not expansions_by_acronym:
+        return []
+
+    acronym_table = AcronymMapping.__table__
+    now = datetime.now(timezone.utc)
+    rows = []
+    for acronym, expansions in expansions_by_acronym.items():
+        rows.append({
+            "acronym": acronym,
+            "expansions": expansions,
+            "status": const.STATUS_PENDING,
+            "source": const.SOURCE_LLM,
+            "created_at": now,
+            "updated_at": now,
+        })
+    stmt = (
+        pg_insert(acronym_table)
+        .values(rows)
+        .on_conflict_do_nothing(index_elements=["acronym"])
+        .returning(acronym_table.c.acronym)
+    )
+
+    db = SessionLocal()
+    try:
+        inserted_acronyms = [row.acronym for row in db.execute(stmt)]
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+    # This search cached "not an acronym" for these words; delete it so the next search
+    # reads the new rows from Postgres.
+    invalidate_cache(inserted_acronyms)
+    return inserted_acronyms
+
+
+def change_acronym_status(acronym: str, new_status: str) -> Tuple[AcronymMapping, str]:
+    """Move one acronym to `new_status`, if ACRONYM_STATUS_TRANSITIONS allows it from its current status.
+
+    Returns (row, previous status). Raises AcronymNotFoundError, AcronymStatusChangeError
+    when the change is not allowed, or a database error. Does not touch the cache.
+    """
+    key = " ".join(acronym.split()).upper()
+    db = SessionLocal()
+    try:
+        # FOR UPDATE: two changes to the same row at once run one after the other.
+        row = (
+            db.query(AcronymMapping)
+            .filter(AcronymMapping.acronym == key)
+            .with_for_update()
+            .first()
+        )
+        if row is None:
+            raise AcronymNotFoundError(key)
+
+        previous_status = row.status
+        allowed_statuses = const.ACRONYM_STATUS_TRANSITIONS.get(previous_status, ())
+        if new_status not in allowed_statuses:
+            raise AcronymStatusChangeError(key, previous_status)
+
+        row.status = new_status
+        row.updated_at = datetime.now(timezone.utc)
+        db.commit()
+        db.refresh(row)
+        return row, previous_status
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
 def list_acronyms(
     prefix: Optional[str] = None,
     is_active: Optional[bool] = None,
     limit: int = 50,
     offset: int = 0,
+    status: Optional[str] = None,
 ) -> Tuple[List[AcronymMapping], int]:
-    """Rows for GET /api/acronyms from Postgres (the cache holds only active rows).
+    """Rows for GET /api/acronyms from Postgres (the cache holds only active and pending rows).
 
     `prefix` matches the start of the key; is_active=None returns all. Returns (rows, total).
+    is_active=True means status active; False means any other status (pending, inactive, rejected).
+    `status` keeps one status only; with is_active too, both filters apply.
     """
     db = SessionLocal()
     try:
         query = db.query(AcronymMapping)
-        if is_active is not None:
-            query = query.filter(AcronymMapping.is_active.is_(is_active))
+        if is_active is True:
+            query = query.filter(AcronymMapping.status == const.STATUS_ACTIVE)
+        if is_active is False:
+            query = query.filter(AcronymMapping.status != const.STATUS_ACTIVE)
+        if status:
+            query = query.filter(AcronymMapping.status == status)
         if prefix and prefix.strip():
             # Escape LIKE's own wildcards (%, _) so a prefix containing them is
             # matched as a literal string, not as a broader pattern.

@@ -9,11 +9,15 @@ has a `# Acronym:` comment, and every acronym log line starts with `[ACRONYM]`.
 | File | What it does |
 |---|---|
 | `app/services/acronym_search.py` | Detects acronyms in a query and builds the texts the query is searched with |
-| `app/services/acronym_service.py` | The `acronym_mapping` table and its Redis cache: lookup, warm-up, upload |
+| `app/services/acronym_service.py` | The `acronym_mapping` table and its Redis cache: lookup, warm-up, upload, saving LLM acronyms |
+| `app/services/acronym_candidates.py` | LLM fallback: finds query words that may be acronyms missing from the registry; reads and writes the LLM negative cache |
+| `app/services/acronym_llm.py` | LLM fallback: calls the AI service, cleans the answer; saves the LLM acronyms and adds them to search |
+| `app/services/acronym_llm_prompts.py` | LLM fallback: system prompt, user message template, tool schema and forced tool choice (as in commons `search/prompts.py`) |
+| `app/core/clients/ai_service_client.py` | `POST /v1/chat` to the AI service, one try |
 | `app/services/prioritized_search_service.py` | The search; acronym steps are `if acronym_query:` blocks |
 | `app/validations/acronym.py` | Checks for the bulk upload CSV (header and rows) |
 | `app/validations/generic.py` | Token comparison and the startup check of required environment variables |
-| `app/api/v1/endpoints/acronyms.py` | `GET /api/acronyms` and `POST /api/acronyms/bulkUpload` |
+| `app/api/v1/endpoints/acronyms.py` | `GET /api/acronyms`, `POST /api/acronyms/bulkUpload`, and the admin `approve` and `deactivate` routes |
 | `app/constants/constants.py`, `messages.py` | Regex patterns, method names, CSV columns; API messages |
 
 ## Search flow
@@ -153,9 +157,11 @@ query for the misses, then a write back.
 - **A broken value** (not JSON, or the wrong shape) is a miss: Postgres answers and
   the key is deleted; the next lookup refills it.
 - **Full load** (`load_acronym_cache`, at startup and after each upload) writes every
-  active acronym and overwrites existing keys, so it also repairs keys changed outside
-  the upload API (a migration, a SQL fix). A failed load is logged; the service still
-  starts.
+  active and pending acronym and overwrites existing keys, so it also repairs keys changed
+  outside the upload API (a migration, a SQL fix). A failed load is logged; the service
+  still starts.
+- **Only `active` and `pending` rows** are read by the lookup and the full load;
+  `inactive` and `rejected` rows are never used in search.
 - **Redis down**: lookups go to Postgres. **Postgres down**: acronyms are treated as
   not found, and search keeps working.
 
@@ -180,15 +186,52 @@ go to `errors`; the other rows are saved in one transaction.
    ignored). An unknown acronym is a row error; an acronym cannot be added as inactive.
 5. **Save:** in batches of `ACRONYM_BULK_UPLOAD_BATCH_SIZE` rows (200), in one
    transaction; Postgres accepts at most 65,535 values per statement. Active rows are
-   upserted, and created vs updated comes from `RETURNING (xmax = 0)`. Inactive rows
-   are one `UPDATE ... SET is_active = false`; an acronym it does not find is a row error.
-6. **Cache:** the keys of all uploaded acronyms are deleted, then every active
-   acronym is loaded again. Deactivated keys stay deleted, so the next lookup reads
+   upserted with `status = active`, and created vs updated comes from
+   `RETURNING (xmax = 0)`. An upsert of an existing row also sets `source = user`, so a
+   user upload takes over a row the LLM found. Inactive rows are one
+   `UPDATE ... SET status = 'inactive'`; an acronym it does not find is a row error.
+6. **Cache:** the keys of all uploaded acronyms are deleted, then every active and
+   pending acronym is loaded again. Deactivated keys stay deleted, so the next lookup reads
    Postgres. If the delete or the load fails, `cache_refreshed` is `false`; the rows
    are saved either way.
 
 A database error returns 503 or 500 and says the outcome is unconfirmed; retrying
 the same file is safe, because it is an upsert.
+
+## Admin review (`PATCH /api/acronyms/{acronym}/status`)
+
+For admins to review the acronyms the LLM found, and to turn any acronym off or back on.
+Body: `{"status": "<new status>"}`. Same token check as the other acronym routes
+(`internal_access_token` when `INTERNAL_TOKEN_ENFORCED=true`). `{acronym}` is the key in
+any case; extra spaces in a multi-word key are ignored. One endpoint, not one per action,
+so all allowed changes are in one table and an acronym can be turned back on without a CSV.
+
+| Current status | Allowed new status |
+|---|---|
+| `pending` | `active` (approve), `rejected` (the LLM was wrong) |
+| `active` | `inactive` (soft delete; the row stays) |
+| `inactive` | `active` |
+| `rejected` | `active` |
+
+1. **Change** (`change_acronym_status`): the row is read with `SELECT ... FOR UPDATE`,
+   so two changes to the same acronym run one after the other. An unknown status gets
+   `400`; a change not in the table gets `409` and changes nothing; an unknown acronym
+   gets `404`. The table is `ACRONYM_STATUS_TRANSITIONS` in `constants.py`.
+2. **Cache:** after the commit, the acronym's lookup key is deleted, so the next search
+   reads the new status from Postgres. A change to `inactive` or `rejected`
+   (`ACRONYM_TURNED_OFF_STATUSES`) also writes the LLM negative cache, so the next search
+   does not ask the LLM about the word.
+3. **Response:** `previous_status`, `cache_refreshed` and the row (`item`, same fields
+   as `GET /api/acronyms`). If the cache step fails, `cache_refreshed` is `false`, and
+   search can use the old status until the key expires (`REDIS_CACHE_TTL`, 24 h); the
+   status change is saved either way.
+
+A database error returns 500. Bulk upload can also change a status: `is_active=true`
+sets `active` (and `source=user`), `is_active=false` sets `inactive` from any status.
+
+`GET /api/acronyms` also takes `status` (`active`, `pending`, `inactive` or `rejected`);
+`status=pending` is the review list. Any other value gets `400`. With `is_active` too,
+both filters apply.
 
 ## Settings
 
@@ -199,6 +242,12 @@ the same file is safe, because it is an upsert.
 | `ACRONYM_MAX_DENSE_VARIANTS` | `3` | `dual_query`: semantic texts per query, the query included |
 | `ACRONYM_MAX_PHRASE_WORDS` | `4` | Longest acronym in words (detection and upload) |
 | `ACRONYM_MAX_QUERY_WORDS` | `30` | Words of the query checked for acronyms |
+| `ACRONYM_CANDIDATE_ZIPF_THRESHOLD` | `4.0` | LLM fallback: words with a Zipf score at or above this are not candidates |
+| `ACRONYM_LLM_ENABLED` | `false` | LLM fallback: ask the AI service about candidates during search |
+| `ACRONYM_LLM_TIMEOUT_SECONDS` | `5` | Longest wait for the AI service |
+| `ACRONYM_LLM_MAX_EXPANSIONS` | `3` | Most full forms kept per acronym from the LLM |
+| `ACRONYM_LLM_NEGATIVE_CACHE_TTL` | `604800` | Seconds a word is not sent to the LLM again (7 days) |
+| `AI_SERVICE_BASE_URL`, `AI_SERVICE_TOKEN`, `AI_SERVICE_TENANT_ID`, `AI_SERVICE_PROVIDER`, `AI_SERVICE_MODEL` | — | AI service gateway; required when `ACRONYM_LLM_ENABLED=true` |
 | `ACRONYM_MIN_PREFIX_MATCH_LEN` | `4` | Shortest word that may prefix-match a meaning word |
 | `ACRONYM_PREFIX_SUFFIX_CAP` | `3` | Most extra letters in a prefix match |
 | `ACRONYM_EXPANSION_EXACT_TITLE_BOOST` | `1.7` | Title equals a written-out query |
@@ -220,19 +269,98 @@ the same file is safe, because it is an upsert.
 **At startup the service stops** if `INTERNAL_API_TOKEN` is not set (the list is
 `REQUIRED_ENV_VARIABLES` in `app/constants/constants.py`), `ACRONYM_SEARCH_METHOD` is
 unknown, an expansion boost is below 1.0, a cache TTL is 0 or less,
-`ACRONYM_BULK_UPLOAD_BATCH_SIZE` is outside 1 to 10000, or the `translations` table
-cannot be created.
+`ACRONYM_CANDIDATE_ZIPF_THRESHOLD` is 0 or less, `ACRONYM_LLM_ENABLED=true` with an
+empty `AI_SERVICE_*` value, `ACRONYM_LLM_TIMEOUT_SECONDS` is 0 or less,
+`ACRONYM_LLM_MAX_EXPANSIONS` is below 1, `ACRONYM_BULK_UPLOAD_BATCH_SIZE` is
+outside 1 to 10000, or the `translations` table cannot be created.
 
 ## Database
 
 - `acronym_mapping`: `id` (identity, primary key), `acronym` (unique, uppercase, up
-  to 32 characters), `expansions` (JSON list), `description`, `is_active`,
+  to 32 characters), `expansions` (JSON list), `description`, `status`, `source`,
   `created_by` / `updated_by` (`SYSTEM` for now), `created_at`, `updated_at`.
+- `status`: `active`, `pending` (found by the LLM, not reviewed), `inactive` or
+  `rejected`. `source`: `user` (bulk upload or seed CSV) or `llm`. Check constraints
+  allow only these values; the names are in `app/constants/constants.py`.
+- The API keeps `is_active`: in the CSV, `true` saves `active` and `false` saves
+  `inactive`; in `GET /api/acronyms`, `is_active` is `true` only for `active` rows.
 - Migrations: `fcd65d39a795` is the starting point; `f13a664a31b6` creates
   `acronym_mapping` and loads `data/acronyms.csv`; `5b7dea819fa4` converts tables made
-  by earlier versions of `f13a664a31b6` to the shape above. The deploy runs
-  `alembic upgrade head` before restarting the service.
+  by earlier versions of `f13a664a31b6`; `977c1515a8e6` replaces `is_active` with
+  `status` and `source` (`true` -> `active`, `false` -> `inactive`, all `user`). The
+  deploy runs `alembic upgrade head` before restarting the service.
 - The `translations` table predates Alembic and is created by `init_db()` at startup.
+
+## LLM fallback
+
+Finds acronyms missing from the registry with an LLM, uses them in the same search,
+and saves them, so only the first search for a new acronym waits for the LLM. Only when `ACRONYM_LLM_ENABLED=true` (default `false`), `build_acronym_query` calls
+`add_llm_expansions` (`app/services/acronym_llm.py`) after detection.
+
+**Candidate detection** (`find_acronym_candidates` in `app/services/acronym_candidates.py`).
+Every rule removes words, so that few words reach the LLM. For each of the first
+`ACRONYM_MAX_QUERY_WORDS` words of the query:
+
+1. Keep only its letters, lowercase: `(NEP)` -> `nep`, `D.I.E.T.` -> `diet`. A run of
+   single letters is also checked joined, as in detection: commons sends `P.F.M.S.` as
+   `p f m s`, which is checked as `pfms` (`join_single_letter_runs` in `app/utils/generic.py`).
+2. Drop it if it has fewer than 2 letters, or is a stopword (spaCy's list, as in detection).
+3. Drop it if it is a common English word: Zipf score (`wordfreq`) at or above
+   `ACRONYM_CANDIDATE_ZIPF_THRESHOLD` (4.0).
+4. Drop it if detection already found it in the registry: the word itself, its
+   singular ("DIETS"), or one word of a multi-word key ("RTE ACT").
+5. Drop it if it is in the LLM negative cache.
+
+**LLM negative cache:** Redis keys `acronym_llm_negative:<WORD>`, for words the LLM
+said are not acronyms and words an admin turned off (see Saving the answer). They stay
+for `ACRONYM_LLM_NEGATIVE_CACHE_TTL` (7 days). It is separate from the `null` entries
+in the lookup cache, because search writes those for every word not in the registry.
+If the Redis read fails, the query gets no candidates, so a Redis outage does not send
+every word to the LLM. With `CACHE_ENABLED=false` there is no negative cache, and all
+candidates are kept.
+
+**AI service call** (`ask_llm_for_expansions`). The candidates go to the AI service
+(the LLM gateway commons uses) in one `POST /v1/chat` request
+(`app/core/clients/ai_service_client.py`), with the query for context:
+
+- The system prompt (same structure as the commons search prompt: numbered rules,
+  examples, a final check list) asks, for each candidate, if it is an acronym in
+  Indian school education, and for at most `ACRONYM_LLM_MAX_EXPANSIONS` official full
+  forms: national-level meanings first, then state-level ones. The query picks the
+  meaning. Normal words, names, places, products, typos, other-field acronyms,
+  meanings of one school or district only, and unsure words must be marked as not
+  acronyms; standard units every district or block has (such as block resource
+  centres) are allowed. The query is sent as untrusted data.
+- The answer is a forced tool call, `report_acronym_expansions`:
+  `{"results": [{"word": "NIPUN", "is_acronym": true, "expansions": ["..."]}]}`.
+  If the model writes the JSON in the message text instead, that is read too.
+- The answer is cleaned: words we did not ask about are dropped; full forms are
+  trimmed, deduplicated (any case) and capped; a full form equal to the word is dropped.
+  The result is `{word: full forms}`, where `[]` means "not an acronym".
+- The found acronyms are added to the detected ones, so the same search writes them out.
+- One try, no retry, `ACRONYM_LLM_TIMEOUT_SECONDS` (5 s) at most, and at most 1024
+  answer tokens. A timeout, a
+  connection error, a status other than 200, a body that is not JSON, or an answer
+  with no usable tool call only logs a warning (`[ACRONYM_LLM]`); the search goes on
+  with the registry acronyms. Nothing is saved, so a later search asks again.
+
+**Saving the answer** (`add_llm_expansions`, before the search uses it):
+
+1. Found acronyms are inserted into `acronym_mapping` with `status=pending` and
+   `source=llm` (`save_llm_acronyms`, one statement, `ON CONFLICT DO NOTHING`).
+   The LLM never changes an existing row.
+2. The lookup cache key of each inserted acronym is deleted. Detection in this same
+   search cached `null` ("not an acronym") for it, so the next search would miss it.
+   After the delete, the next lookup reads the pending row from Postgres and caches it.
+3. An acronym that was not inserted already has a row. Detection did not find it, so
+   the row is `inactive` or `rejected`: an admin turned it off. It is not used in
+   this search.
+4. Words the LLM said are not acronyms, and the turned-off words from step 3, go to
+   the LLM negative cache.
+
+If the insert fails (Postgres down), the answer is still used in this search, and a
+later search asks the LLM again. If the Redis write fails, the words are asked again
+in a later search.
 
 ## Known limits
 
@@ -247,6 +375,12 @@ cannot be created.
   upload. Uploads are rare, so this is accepted.
 - **A frozen Postgres server** (connection open, no answer) can make a search wait:
   `statement_timeout` is enforced by the server, so it cannot help there.
+- **LLM negative cache lives in Redis only.** A Redis restart clears it, so those
+  words are sent to the LLM once more.
+- **A stale lookup cache** (the delete in Saving the answer step 2 failed, or two pods
+  ask about the same word at once) can make an LLM acronym look turned off. It is then
+  missing from search until its `null` lookup entry expires (`REDIS_NEGATIVE_CACHE_TTL`,
+  1 h); after that the pending row is found again.
 - **Meanings with a repeated word** (MBBS: "Bachelor of ... Bachelor of ..."): a query
   that types the word once is not seen as spelling the meaning out, so the meaning
   is added, and can appear twice in the search text.

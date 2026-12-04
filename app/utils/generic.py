@@ -1,5 +1,26 @@
 """Generic shared helpers used across services."""
-from typing import Any, Optional
+from typing import Any, List, Optional
+
+
+def join_single_letter_runs(words: List[str]) -> List[str]:
+    """Join each run of 2 or more one-letter words into one uppercase word.
+
+    ["d", "i", "e", "t", "office"] -> ["DIET"]. Commons turns "D.I.E.T." into "d i e t",
+    so acronym detection and LLM candidates also try the letters joined.
+    """
+    joined_words = []
+    run_start = 0
+    while run_start < len(words):
+        if len(words[run_start]) != 1:
+            run_start += 1
+            continue
+        run_end = run_start + 1
+        while run_end < len(words) and len(words[run_end]) == 1:
+            run_end += 1
+        if run_end - run_start >= 2:
+            joined_words.append("".join(words[run_start:run_end]).upper())
+        run_start = run_end
+    return joined_words
 
 
 def normalize_theme(value: Optional[Any]) -> Optional[str]:
