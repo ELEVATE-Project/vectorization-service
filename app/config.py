@@ -69,11 +69,15 @@ class Settings(BaseSettings):
     INTERNAL_API_TOKEN: str = os.getenv("INTERNAL_API_TOKEN", "")
 
     INTERNAL_TOKEN_ENFORCED: bool = os.getenv("INTERNAL_TOKEN_ENFORCED", "false").lower() == "true"
+    
+    ALLOWED_HOST: str = os.getenv("ALLOWED_HOST", "*")
 
     # URL extraction settings
     URL_EXTRACTION_CHUNK_SIZE: int = 1500
     URL_EXTRACTION_CHUNK_OVERLAP: int = 300  # 20% overlap
     URL_REQUEST_TIMEOUT: int = 30  # seconds
+    # Hosts metadata.markdown_url may point to, comma-separated; "*" allows any host.
+    MARKDOWN_URL_ALLOWED_HOSTS: str = os.getenv("MARKDOWN_URL_ALLOWED_HOSTS", "*")
 
     # File upload settings
     MAX_FILE_SIZE_MB: int = int(os.getenv("MAX_FILE_SIZE_MB", 1024))  # 1GB default (in MB)
