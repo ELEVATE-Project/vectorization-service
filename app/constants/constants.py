@@ -17,6 +17,29 @@ THEME_KEY = "theme"
 
 
 # =============================================================================
+# Indexing status callbacks to Commons (async_mode only)
+# =============================================================================
+
+# Media.status values. Commons sets QUEUED and PROCESSING itself; this service sends the rest.
+INDEXING_STATUS_PROCESSING = "PROCESSING"   # the stage a job is in until its chunks are ready
+INDEXING_STATUS_EMBEDDING = "EMBEDDING"
+INDEXING_STATUS_COMPLETED = "COMPLETED"
+INDEXING_STATUS_FAILED = "FAILED"
+INDEXING_FINAL_STATUSES = (INDEXING_STATUS_COMPLETED, INDEXING_STATUS_FAILED)
+
+COMMONS_CALLBACK_TOKEN_HEADER = "X-Callback-Token"
+# Seconds to wait for Commons to answer one attempt, so a hung Commons can't stall the job.
+COMMONS_CALLBACK_TIMEOUT_SECONDS = 10
+# Tries per callback: EMBEDDING, and the final COMPLETED or FAILED.
+COMMONS_CALLBACK_PROGRESS_ATTEMPTS = 2
+COMMONS_CALLBACK_FINAL_ATTEMPTS = 2
+# Wait before the second try; doubles for any later try.
+COMMONS_CALLBACK_FIRST_RETRY_WAIT_SECONDS = 2
+# Longest failure reason sent to Commons; the full text stays in this service's log.
+COMMONS_CALLBACK_REASON_MAX_CHARS = 2000
+
+
+# =============================================================================
 # Acronym search
 # =============================================================================
 
