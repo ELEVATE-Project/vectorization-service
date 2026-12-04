@@ -7,6 +7,7 @@ from app.services.document_operations.delete_service import DeleteService
 from app.services.document_operations.metadata_service import MetadataService
 from app.services.document_operations.theme_service import ThemeService
 from app.models.api_models import DeleteRequest
+from app.core.clients.commons_callback import IndexingStatusReporter
 
 logger = logging.getLogger(__name__)
 
@@ -28,8 +29,13 @@ class DocumentProcessor:
     async def process_upload(self, file: UploadFile, priority: str, metadata: Dict[str, Any] = None,
                              source_id: str = None, company_id: str = None, 
                              title: str = None, summary: str = None, tags: List[str] = None,
-                             theme: str = None):
-        """Process file upload"""
+                             theme: str = None, reporter: Optional[IndexingStatusReporter] = None):
+        """Process file upload; reporter: background run, tells Commons"""
+        if reporter:
+            return await self.upload_service.process_and_report(
+                file, priority, metadata, source_id, company_id, title, summary, tags,
+                theme=theme, reporter=reporter
+            )
         return await self.upload_service.process(
             file, priority, metadata, source_id, company_id, title, summary, tags, theme=theme
         )
