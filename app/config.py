@@ -164,6 +164,25 @@ class Settings(BaseSettings):
     ACRONYM_MAX_PHRASE_WORDS: int = int(os.getenv("ACRONYM_MAX_PHRASE_WORDS", "4"))
     # Words of the query checked for acronyms; bounds lookups for very long queries.
     ACRONYM_MAX_QUERY_WORDS: int = int(os.getenv("ACRONYM_MAX_QUERY_WORDS", "30"))
+    # LLM fallback: a word with a Zipf score at or above this is a common English word,
+    # not an acronym candidate. Zipf runs 0 (unknown) to about 8 ("the").
+    ACRONYM_CANDIDATE_ZIPF_THRESHOLD: float = float(os.getenv("ACRONYM_CANDIDATE_ZIPF_THRESHOLD", "4.0"))
+    # LLM fallback: ask the AI service about candidate words during search. Off by default.
+    ACRONYM_LLM_ENABLED: bool = os.getenv("ACRONYM_LLM_ENABLED", "false").lower() == "true"
+    # The search waits for the AI service, so keep this short; on timeout the search goes on without it.
+    ACRONYM_LLM_TIMEOUT_SECONDS: float = float(os.getenv("ACRONYM_LLM_TIMEOUT_SECONDS", "5"))
+    # Most full forms kept per acronym from one LLM answer.
+    ACRONYM_LLM_MAX_EXPANSIONS: int = int(os.getenv("ACRONYM_LLM_MAX_EXPANSIONS", "3"))
+    # Seconds a word the LLM said is not an acronym is not sent to it again. Long: answers rarely change.
+    ACRONYM_LLM_NEGATIVE_CACHE_TTL: int = int(os.getenv("ACRONYM_LLM_NEGATIVE_CACHE_TTL", 604800))  # 7 days
+
+    # AI service (LLM gateway), the same one commons uses. Required when ACRONYM_LLM_ENABLED=true.
+    AI_SERVICE_BASE_URL: str = os.getenv("AI_SERVICE_BASE_URL", "")
+    AI_SERVICE_TOKEN: str = os.getenv("AI_SERVICE_TOKEN", "")
+    AI_SERVICE_TENANT_ID: str = os.getenv("AI_SERVICE_TENANT_ID", "")
+    # Gateway provider name (openai, openrouter, bedrock) and the model it runs.
+    AI_SERVICE_PROVIDER: str = os.getenv("AI_SERVICE_PROVIDER", "")
+    AI_SERVICE_MODEL: str = os.getenv("AI_SERVICE_MODEL", "")
 
     # Master switch for acronym search; off gives exactly the pre-feature ranking.
     ACRONYM_SEARCH_ENABLED: bool = os.getenv("ACRONYM_SEARCH_ENABLED", "true").lower() == "true"
@@ -226,10 +245,29 @@ class Settings(BaseSettings):
                 f"(empty means {const.ACRONYM_SEARCH_METHOD_INLINE}), got {self.ACRONYM_SEARCH_METHOD!r}"
             )
         # Redis rejects a TTL of 0 or less, which would quietly stop the acronym cache.
-        for name in ("REDIS_CACHE_TTL", "REDIS_NEGATIVE_CACHE_TTL", "REDIS_DB_ERROR_CACHE_TTL"):
+        for name in ("REDIS_CACHE_TTL", "REDIS_NEGATIVE_CACHE_TTL", "REDIS_DB_ERROR_CACHE_TTL",
+                     "ACRONYM_LLM_NEGATIVE_CACHE_TTL"):
             value = getattr(self, name)
             if value <= 0:
                 raise ValueError(f"{name} must be a whole number of seconds above 0, got {value}")
+        zipf_threshold = self.ACRONYM_CANDIDATE_ZIPF_THRESHOLD
+        if not (math.isfinite(zipf_threshold) and zipf_threshold > 0):
+            raise ValueError(
+                f"ACRONYM_CANDIDATE_ZIPF_THRESHOLD must be a finite number above 0, got {zipf_threshold}"
+            )
+        if self.ACRONYM_LLM_ENABLED:
+            missing_ai_settings = []
+            for name in ("AI_SERVICE_BASE_URL", "AI_SERVICE_TOKEN", "AI_SERVICE_TENANT_ID",
+                         "AI_SERVICE_PROVIDER", "AI_SERVICE_MODEL"):
+                if not getattr(self, name).strip():
+                    missing_ai_settings.append(name)
+            if missing_ai_settings:
+                raise ValueError(f"ACRONYM_LLM_ENABLED=true needs {', '.join(missing_ai_settings)}")
+        llm_timeout = self.ACRONYM_LLM_TIMEOUT_SECONDS
+        if not (math.isfinite(llm_timeout) and llm_timeout > 0):
+            raise ValueError(f"ACRONYM_LLM_TIMEOUT_SECONDS must be a finite number above 0, got {llm_timeout}")
+        if self.ACRONYM_LLM_MAX_EXPANSIONS < 1:
+            raise ValueError(f"ACRONYM_LLM_MAX_EXPANSIONS must be 1 or more, got {self.ACRONYM_LLM_MAX_EXPANSIONS}")
         max_batch_size = const.ACRONYM_BULK_UPLOAD_MAX_BATCH_SIZE
         if not 1 <= self.ACRONYM_BULK_UPLOAD_BATCH_SIZE <= max_batch_size:
             raise ValueError(

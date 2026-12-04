@@ -14,7 +14,9 @@ from spacy.lang.en.stop_words import STOP_WORDS
 from app.config import settings
 from app.constants import constants as const
 from app.constants import messages as msg
+from app.services.acronym_llm import add_llm_expansions
 from app.services.acronym_service import get_expansions_batch
+from app.utils.generic import join_single_letter_runs
 from app.utils.query_preprocessor import preprocess_query
 
 logger = logging.getLogger(__name__)
@@ -92,20 +94,10 @@ def detect_acronyms(query: str) -> Dict[str, List[str]]:
 
         # Commons turns "D.I.E.T." into "d i e t", so a run of single letters is
         # also tried joined: "DIET".
-        i = 0
-        while i < len(normalized_words):
-            if len(normalized_words[i]) == 1:
-                j = i + 1
-                while j < len(normalized_words) and len(normalized_words[j]) == 1:
-                    j += 1
-                if j - i >= 2:
-                    glued = "".join(normalized_words[i:j]).upper()
-                    if glued not in seen:
-                        seen.add(glued)
-                        candidates.append(glued)
-                i = j
-            else:
-                i += 1
+        for glued in join_single_letter_runs(normalized_words):
+            if glued not in seen:
+                seen.add(glued)
+                candidates.append(glued)
 
     # Same batched lookup; the dictionary decides which stopwords are acronyms.
     candidates.extend(stopword_candidates)
@@ -153,6 +145,8 @@ class AcronymQuery:
 def build_acronym_query(original_query: str, cleaned_query: str) -> Optional[AcronymQuery]:
     """Detect acronyms and build the search texts for ACRONYM_SEARCH_METHOD; None if none."""
     detected = detect_acronyms(original_query)
+    if settings.ACRONYM_LLM_ENABLED:
+        detected = add_llm_expansions(original_query, detected)
     if not detected:
         logger.info("[ACRONYM] no acronym in the query; normal search")
         return None

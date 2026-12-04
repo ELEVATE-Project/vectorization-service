@@ -31,6 +31,8 @@ langchain
 langchain-text-splitters
 langchain-core
 spacy>=3.7.0
+# Zipf word frequency: tells common English words from possible acronyms (LLM fallback).
+wordfreq>=3.1
 # spaCy imports click, but new typer versions no longer install it; without
 # this line `import spacy` fails.
 click
