@@ -7,7 +7,7 @@ from app.services.document_operations.delete_service import DeleteService
 from app.services.document_operations.metadata_service import MetadataService
 from app.services.document_operations.theme_service import ThemeService
 from app.models.api_models import DeleteRequest
-from app.core.clients.commons_callback import IndexingStatusReporter
+from app.core.clients.upload_service import IndexingStatusReporter
 
 logger = logging.getLogger(__name__)
 

@@ -94,10 +94,9 @@ PARTIAL_UPLOAD_ROLLBACK_FAILED = (
 )
 UPLOAD_FAILED = "Upload failed: {error}"
 
-# Background indexing (POST /documents with async_mode=true)
-ASYNC_MODE_CALLBACK_REQUIRED = "async_mode needs callback_url and callback_token."
+# Background indexing (POST /documents with callback_url)
 INVALID_CALLBACK_URL = "callback_url must be an http or https URL."
-ASYNC_MODE_ACCEPTED_STATUS = "ACCEPTED"
+UPLOAD_ACCEPTED_STATUS = "ACCEPTED"
 
 # Success response
 UPLOAD_SUCCEEDED = "Successfully processed {chunk_count} chunks from {filename}"

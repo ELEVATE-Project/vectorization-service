@@ -1,11 +1,12 @@
-from fastapi import APIRouter, UploadFile, File, HTTPException, Form, Depends, BackgroundTasks
+from fastapi import APIRouter, UploadFile, File, HTTPException, Form, Depends, BackgroundTasks, Header
 from fastapi.responses import JSONResponse
 from typing import Optional, Dict, Any, List
 import json
 import logging
-from app.api.deps import verify_internal_token_if_enforced
+from app.api.deps import verify_internal_token, verify_internal_token_if_enforced
 from app.constants import messages as msg
-from app.core.clients.commons_callback import IndexingStatusReporter, is_valid_callback_url
+from app.core.clients.upload_service import IndexingStatusReporter
+from app.utils.generic import is_http_url
 from app.services.document_processor import DocumentProcessor
 from app.services.similarity_service import SimilarityService
 from app.services.prioritized_search_service import PrioritizedSearchService
@@ -69,19 +70,11 @@ def parse_tags_form(tags: Optional[str] = Form(default=None)) -> Optional[List[s
     return [tag.strip() for tag in tags.split(',') if tag.strip()]
 
 
-def build_status_reporter(source_id: str, run_ref: Optional[str], callback_url: Optional[str],
-                          callback_token: Optional[str]) -> IndexingStatusReporter:
-    """For async_mode: the reporter that sends this file's indexing status to callback_url.
-
-    Both come from the caller with every request, so this service keeps no Commons address
-    or secret, and a callback only ever carries the token its own request sent.
-    """
-    callback_url, callback_token = (callback_url or "").strip(), (callback_token or "").strip()
-    if not callback_url or not callback_token:
-        raise HTTPException(status_code=400, detail=msg.ASYNC_MODE_CALLBACK_REQUIRED)
-    if not is_valid_callback_url(callback_url):
+def build_status_reporter(source_id: str, run_ref: Optional[str], callback_url: str) -> IndexingStatusReporter:
+    """The reporter that sends this file's indexing result to callback_url (400 if not http/https)."""
+    if not is_http_url(callback_url):
         raise HTTPException(status_code=400, detail=msg.INVALID_CALLBACK_URL)
-    return IndexingStatusReporter(source_id, (run_ref or "").strip() or None, callback_url, callback_token)
+    return IndexingStatusReporter(source_id, (run_ref or "").strip() or None, callback_url)
 
 
 # Upload a file (or metadata.markdown_url) and ingest it: extract text, chunk, embed
@@ -98,10 +91,9 @@ async def create_documents(
         metadata: Optional[Dict[str, Any]] = Depends(parse_metadata_form),
         tags: Optional[List[str]] = Depends(parse_tags_form),
         theme: Optional[str] = Form(default=None),
-        async_mode: bool = Form(default=False),
         run_ref: Optional[str] = Form(default=None),
         callback_url: Optional[str] = Form(default=None),
-        callback_token: Optional[str] = Form(default=None)
+        internal_access_token: Optional[str] = Header(None, convert_underscores=False)
 ):
     """Create new documents by uploading and processing a file
 
@@ -118,31 +110,34 @@ async def create_documents(
              JSON format: ["tag1", "tag2", "tag3"]
              CSV format: "tag1, tag2, tag3"
         theme: One theme string, stored on every chunk for filtering (never embedded)
-        async_mode: true (Commons' save_in_vector_db) replies 202 at once and indexes in the
-             background, calling callback_url with EMBEDDING, then COMPLETED or FAILED
-             (with failed_stage and reason). Without it nothing changes: the reply waits for
-             the result and no callback is sent.
-        run_ref: Echoed in every callback, so Commons can ignore callbacks from an older save
-        callback_url: Where the callbacks go (http or https); required with async_mode
-        callback_token: Sent back in the X-Callback-Token header of every callback; required
-             with async_mode
+        callback_url: The upload service's (Commons') callback endpoint, http or https. When
+             sent, the reply is a 202 at once, the file is indexed in the background, and
+             callback_url is called with PROCESSING when indexing starts, then COMPLETED or
+             FAILED (with failed_stage and reason). Without it nothing changes: the reply
+             waits for the result and no callback is sent.
+        run_ref: Echoed in the callback, so Commons can ignore callbacks from an older save
 
     Note:
     - metadata must be a JSON dict/object: {"key": "value"}
     - tags can be either JSON array ["tag1", "tag2"] OR comma-separated "tag1,tag2"
     - Leave metadata/tags/theme empty or don't send them if not needed
     - A blank theme is a 400; a theme also sent in metadata must match it
-    - async_mode needs a source_id: the callbacks name the file by it
+    - callback_url needs a source_id (the callback names the file by it) and the
+      internal_access_token header, even while INTERNAL_TOKEN_ENFORCED is false
     """
-    if not async_mode:
+    callback_url = (callback_url or "").strip()
+    if not callback_url:
         return await document_processor.process_upload(
             file, priority, metadata, source_id, company_id, title, summary, tags, theme=theme
         )
 
-    reporter = build_status_reporter(source_id, run_ref, callback_url, callback_token)
+    # The callback carries INTERNAL_API_TOKEN, so only a caller that already holds the token
+    # may say where it is sent; anyone else could point callback_url at their own server.
+    verify_internal_token(internal_access_token)
     # Checked before the 202: without it no callback could say which file it is about
     if not source_id or not source_id.strip():
         raise HTTPException(status_code=400, detail=msg.SOURCE_ID_REQUIRED)
+    reporter = build_status_reporter(source_id, run_ref, callback_url)
 
     # The uploaded file stays readable in the background task: FastAPI closes it only after
     # background tasks finish.
@@ -152,7 +147,7 @@ async def create_documents(
     )
     return JSONResponse(
         status_code=202,
-        content={"source_id": source_id.strip(), "status": msg.ASYNC_MODE_ACCEPTED_STATUS},
+        content={"source_id": source_id.strip(), "status": msg.UPLOAD_ACCEPTED_STATUS},
     )
 
 
