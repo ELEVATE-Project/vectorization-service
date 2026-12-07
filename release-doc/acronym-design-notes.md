@@ -247,6 +247,7 @@ both filters apply.
 | `ACRONYM_LLM_TIMEOUT_SECONDS` | `5` | Longest wait for the AI service |
 | `ACRONYM_LLM_MAX_EXPANSIONS` | `3` | Most full forms kept per acronym from the LLM |
 | `ACRONYM_LLM_NEGATIVE_CACHE_TTL` | `604800` | Seconds a word is not sent to the LLM again (7 days) |
+| `ACRONYM_LLM_MAX_CALLS_PER_MINUTE` | `30` | Most AI service calls per minute, all workers together |
 | `AI_SERVICE_BASE_URL`, `AI_SERVICE_TOKEN`, `AI_SERVICE_TENANT_ID`, `AI_SERVICE_PROVIDER`, `AI_SERVICE_MODEL` | — | AI service gateway; required when `ACRONYM_LLM_ENABLED=true` |
 | `ACRONYM_MIN_PREFIX_MATCH_LEN` | `4` | Shortest word that may prefix-match a meaning word |
 | `ACRONYM_PREFIX_SUFFIX_CAP` | `3` | Most extra letters in a prefix match |
@@ -270,8 +271,8 @@ both filters apply.
 `REQUIRED_ENV_VARIABLES` in `app/constants/constants.py`), `ACRONYM_SEARCH_METHOD` is
 unknown, an expansion boost is below 1.0, a cache TTL is 0 or less,
 `ACRONYM_CANDIDATE_ZIPF_THRESHOLD` is 0 or less, `ACRONYM_LLM_ENABLED=true` with an
-empty `AI_SERVICE_*` value, `ACRONYM_LLM_TIMEOUT_SECONDS` is 0 or less,
-`ACRONYM_LLM_MAX_EXPANSIONS` is below 1, `ACRONYM_BULK_UPLOAD_BATCH_SIZE` is
+empty `AI_SERVICE_*` value or with `CACHE_ENABLED=false`, `ACRONYM_LLM_TIMEOUT_SECONDS` is 0 or less,
+`ACRONYM_LLM_MAX_EXPANSIONS` or `ACRONYM_LLM_MAX_CALLS_PER_MINUTE` is below 1, `ACRONYM_BULK_UPLOAD_BATCH_SIZE` is
 outside 1 to 10000, or the `translations` table cannot be created.
 
 ## Database
@@ -316,8 +317,8 @@ said are not acronyms and words an admin turned off (see Saving the answer). The
 for `ACRONYM_LLM_NEGATIVE_CACHE_TTL` (7 days). It is separate from the `null` entries
 in the lookup cache, because search writes those for every word not in the registry.
 If the Redis read fails, the query gets no candidates, so a Redis outage does not send
-every word to the LLM. With `CACHE_ENABLED=false` there is no negative cache, and all
-candidates are kept.
+every word to the LLM. `CACHE_ENABLED=false` would leave no negative cache, so the
+service does not start with it when `ACRONYM_LLM_ENABLED=true`.
 
 **AI service call** (`ask_llm_for_expansions`). The candidates go to the AI service
 (the LLM gateway commons uses) in one `POST /v1/chat` request
@@ -345,6 +346,13 @@ candidates are kept.
   connection error, a status other than 200, a body that is not JSON, or an answer
   with no usable tool call only logs a warning (`[ACRONYM_LLM]`); the search goes on
   with the registry acronyms. Nothing is saved, so a later search asks again.
+- Call limit: at most `ACRONYM_LLM_MAX_CALLS_PER_MINUTE` (30) calls per minute, all
+  workers and pods together. Each call adds 1 to the Redis counter `acronym_llm_calls`;
+  Redis deletes it 60 s after the first call, so the count starts again from 0. Over the
+  limit, or if Redis fails, the search goes on without the LLM, as after a timeout, and
+  logs a warning. The search route waits for the call (up to 5 s per call), so the limit protects
+  search too: 30 calls at once hold fewer threads than one worker has (about 40).
+  The limit is for the whole service, not per caller.
 
 **Saving the answer** (`add_llm_expansions`, before the search uses it):
 

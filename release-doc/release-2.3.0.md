@@ -62,10 +62,11 @@ When an upload, replace or upsert sends `metadata.markdown_url`, the service fet
 |---|---|---|
 | `INTERNAL_TOKEN_ENFORCED` | `false` | `true`: the document write routes, cache clear and the acronym endpoints need the `internal_access_token` header; search routes stay open. Keep `false` until every caller sends the header on write calls. |
 | `ACRONYM_CANDIDATE_ZIPF_THRESHOLD` | `4.0` | LLM fallback: words with a Zipf score at or above this are common English words and never acronym candidates. Lower = fewer words sent to the LLM. Must be above 0. |
-| `ACRONYM_LLM_ENABLED` | `false` | LLM fallback: ask the AI service about acronym candidates during search. |
+| `ACRONYM_LLM_ENABLED` | `false` | LLM fallback: ask the AI service about acronym candidates during search. Needs `CACHE_ENABLED=true`; the service does not start otherwise. |
 | `ACRONYM_LLM_TIMEOUT_SECONDS` | `5` | Longest time a search waits for the AI service. Must be above 0. |
 | `ACRONYM_LLM_MAX_EXPANSIONS` | `3` | Most full forms kept per acronym from one LLM answer. Must be 1 or more. |
 | `ACRONYM_LLM_NEGATIVE_CACHE_TTL` | `604800` | Seconds (7 days) a word the AI service called "not an acronym" is not sent to it again. Must be above 0. |
+| `ACRONYM_LLM_MAX_CALLS_PER_MINUTE` | `30` | Most AI service calls per minute, all workers and pods together (counted in Redis). Over it, or if Redis fails, search goes on without the LLM. Must be 1 or more. |
 | `AI_SERVICE_BASE_URL`, `AI_SERVICE_TOKEN`, `AI_SERVICE_TENANT_ID`, `AI_SERVICE_PROVIDER`, `AI_SERVICE_MODEL` | — | AI service gateway (the one commons uses). Required when `ACRONYM_LLM_ENABLED=true`; the service does not start if one is empty. |
 | `MARKDOWN_URL_ALLOWED_HOSTS` | `*` | Hosts `metadata.markdown_url` may point to, comma-separated, exact match (any case). Host only: no scheme, port or path. `*` allows every host. Empty allows no host, so every URL upload gets `400`. Example: `static.example.org`. |
 | `ALLOWED_HOST` | `*` | Frontend origins whose browser pages may call the API (CORS), comma-separated. Full origin: scheme and host, plus the port if not the default; no path. `*` allows every origin. Empty allows no origin, as in 2.2.0. Example: `https://app.example.org`. |
@@ -161,7 +162,7 @@ When an upload, replace or upsert sends `metadata.markdown_url`, the service fet
 - **A wrong host list fails quietly for background callers.** If `MARKDOWN_URL_ALLOWED_HOSTS` leaves out the host a caller's markdown files are served from, every upload with a `markdown_url` from that caller gets `400` and is not indexed. A caller that uploads in a background job may still show the upload as successful.
 - **`ALLOWED_HOST` does not control who can call the API.** Only browsers follow CORS, and even then the request still reaches the service; the browser only hides the answer from a page on another origin. The open routes (search and read) can still be called from Postman, curl or any server.
 - **With `ACRONYM_LLM_ENABLED=true`, open search can add acronyms that all users get.** An acronym the AI service finds is saved as `pending` and used by every later search before an admin reviews it. A query written to trick the model could save a wrong full form for a word. The prompt treats the query as untrusted data, but this is not a guarantee; review `GET /api/acronyms?status=pending` and reject wrong rows with `PATCH /api/acronyms/{acronym}/status`.
-- **No limit on AI service calls.** Each search with new unknown words makes one AI service call. The negative cache stops repeated words, but a caller that sends new words every time can make many calls and use up the gateway quota. Rate limiting is planned for a later release.
+- **The AI service call limit is for the whole service, not per caller.** Each search with new unknown words makes one AI service call, at most `ACRONYM_LLM_MAX_CALLS_PER_MINUTE` a minute. A caller that sends new words every time can use up a minute's calls; new words from other users are then not sent to the AI service until the next minute (their search still works, without the LLM). Per-caller rate limiting is planned for a later release.
 
 ---
 

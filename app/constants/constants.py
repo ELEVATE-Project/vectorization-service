@@ -48,6 +48,10 @@ ACRONYM_TURNED_OFF_STATUSES = (STATUS_INACTIVE, STATUS_REJECTED)
 # LLM fallback: Redis key of a word the LLM said is not an acronym. Separate from
 # ACRONYM_CACHE_KEY_PREFIX, which search writes for every word not in the registry.
 ACRONYM_LLM_NEGATIVE_CACHE_KEY_PREFIX = "acronym_llm_negative"
+# LLM fallback: Redis counter of AI service calls, shared by all workers. Redis deletes it
+# 60 s after the first call, so the count starts again from 0.
+ACRONYM_LLM_CALL_COUNT_KEY = "acronym_llm_calls"
+ACRONYM_LLM_CALL_COUNT_WINDOW_SECONDS = 60
 # Shorter words are never candidates; one letter is too ambiguous to expand.
 ACRONYM_CANDIDATE_MIN_LETTERS = 2
 # AI service chat endpoint, and the tool the LLM must call to give its answer.

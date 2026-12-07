@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional
 
 from app.config import settings
 from app.constants import constants as const
-from app.core.clients import ai_service_client
+from app.core.clients import ai_service_client, cache_client
 from app.services.acronym_candidates import find_acronym_candidates, remember_llm_rejected
 from app.services.acronym_llm_prompts import (
     ACRONYM_LLM_TOOL,
@@ -62,12 +62,15 @@ def add_llm_expansions(query: str, detected: Dict[str, List[str]]) -> Dict[str, 
 def ask_llm_for_expansions(query: str, candidates: List[str]) -> Dict[str, List[str]]:
     """Return {word: full forms} for the candidates the LLM answered; [] means not an acronym.
 
-    A candidate missing from the answer is missing here too. Returns {} on any failure.
+    A candidate missing from the answer is missing here too. Returns {} on any failure or over the call limit.
     """
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT.format(max_expansions=settings.ACRONYM_LLM_MAX_EXPANSIONS)},
         {"role": "user", "content": USER_MESSAGE_TEMPLATE.format(query=query, candidates=", ".join(candidates))},
     ]
+
+    if not _is_within_llm_call_limit():
+        return {}
 
     logger.info(f"[ACRONYM_LLM] asking the AI service about {candidates}")
     try:
@@ -166,3 +169,24 @@ def _clean_llm_results(arguments: Dict[str, Any], candidates: List[str]) -> Dict
             continue
         llm_expansions[word] = expansions[:settings.ACRONYM_LLM_MAX_EXPANSIONS]
     return llm_expansions
+
+
+def _is_within_llm_call_limit() -> bool:
+    """True if the AI service may be called now; False after ACRONYM_LLM_MAX_CALLS_PER_MINUTE calls.
+
+    All workers share one Redis counter. Redis deletes it 60 s after the first call, so the
+    count starts again. If Redis fails, returns False: without the count, calls cannot be limited.
+    """
+    try:
+        call_count = cache_client.increment(
+            const.ACRONYM_LLM_CALL_COUNT_KEY, const.ACRONYM_LLM_CALL_COUNT_WINDOW_SECONDS
+        )
+    except Exception as e:
+        logger.warning(f"[ACRONYM_LLM] AI call counter failed, skipping the LLM fallback for this query: {e}")
+        return False
+
+    max_calls = settings.ACRONYM_LLM_MAX_CALLS_PER_MINUTE
+    if call_count > max_calls:
+        logger.warning(f"[ACRONYM_LLM] more than {max_calls} AI calls in this minute; search goes on without the LLM")
+        return False
+    return True

@@ -175,6 +175,9 @@ class Settings(BaseSettings):
     ACRONYM_LLM_MAX_EXPANSIONS: int = int(os.getenv("ACRONYM_LLM_MAX_EXPANSIONS", "3"))
     # Seconds a word the LLM said is not an acronym is not sent to it again. Long: answers rarely change.
     ACRONYM_LLM_NEGATIVE_CACHE_TTL: int = int(os.getenv("ACRONYM_LLM_NEGATIVE_CACHE_TTL", 604800))  # 7 days
+    # Most AI service calls per minute, all workers together; over it, search goes on without the LLM.
+    # 30: even if all come at once, they hold fewer threads than one worker has (~40), so search is not blocked.
+    ACRONYM_LLM_MAX_CALLS_PER_MINUTE: int = int(os.getenv("ACRONYM_LLM_MAX_CALLS_PER_MINUTE", "30"))
 
     # AI service (LLM gateway), the same one commons uses. Required when ACRONYM_LLM_ENABLED=true.
     AI_SERVICE_BASE_URL: str = os.getenv("AI_SERVICE_BASE_URL", "")
@@ -263,11 +266,18 @@ class Settings(BaseSettings):
                     missing_ai_settings.append(name)
             if missing_ai_settings:
                 raise ValueError(f"ACRONYM_LLM_ENABLED=true needs {', '.join(missing_ai_settings)}")
+            # Without the cache there is no LLM negative cache, so the same words would go to the AI on every search.
+            if not self.CACHE_ENABLED:
+                raise ValueError("ACRONYM_LLM_ENABLED=true needs CACHE_ENABLED=true")
         llm_timeout = self.ACRONYM_LLM_TIMEOUT_SECONDS
         if not (math.isfinite(llm_timeout) and llm_timeout > 0):
             raise ValueError(f"ACRONYM_LLM_TIMEOUT_SECONDS must be a finite number above 0, got {llm_timeout}")
         if self.ACRONYM_LLM_MAX_EXPANSIONS < 1:
             raise ValueError(f"ACRONYM_LLM_MAX_EXPANSIONS must be 1 or more, got {self.ACRONYM_LLM_MAX_EXPANSIONS}")
+        if self.ACRONYM_LLM_MAX_CALLS_PER_MINUTE < 1:
+            raise ValueError(
+                f"ACRONYM_LLM_MAX_CALLS_PER_MINUTE must be 1 or more, got {self.ACRONYM_LLM_MAX_CALLS_PER_MINUTE}"
+            )
         max_batch_size = const.ACRONYM_BULK_UPLOAD_MAX_BATCH_SIZE
         if not 1 <= self.ACRONYM_BULK_UPLOAD_BATCH_SIZE <= max_batch_size:
             raise ValueError(
