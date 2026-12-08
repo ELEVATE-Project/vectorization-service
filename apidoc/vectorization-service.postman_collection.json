@@ -2,7 +2,7 @@
 	"info": {
 		"_postman_id": "be829632-cf88-5116-a8ab-1d94c73541c5",
 		"name": "Vectorization Service API",
-		"description": "Every endpoint of the vectorization service. Each API is one ready-to-send request; its error and edge cases are saved examples under it.\n\n**Folders** (run top to bottom)\n- **Ingestion**: Upload document, Update document, Upsert document, Update metadata, Update theme, Delete document\n- **Search**: Search, Text search, Check similarity, Verify sources\n- **Service**: Health check, Clear Redis cache, Legacy query\n\n**How to run**\n1. Start the service (`./start_mac.sh`, or uvicorn on port 8000).\n2. Upload, Update and Upsert have an empty `file` field: in the Body tab choose a file, then save the request so the Collection Runner sends it too. The field's description says which kind of file. Without a file these three return 422.\n3. Set the `baseUrl` collection variable: `http://localhost:8000` locally. Other environments serve the API under `/vector`, e.g. `https://<host>/vector`.\n4. Send any request, or run the whole collection in the Collection Runner. Every request has a status-code test.\n\nA full run leaves document 1001 stored, so it can be run again. Delete document removes the Upsert document (1007), so the Search folder still finds 1001.\n\n**Variables**\n\n| Variable | Value | Used by |\n|---|---|---|\n| `baseUrl` | `http://localhost:8000` | every request |\n| `sourceId` | `1001` | Upload, Update, Update metadata, Update theme, Check similarity, Verify sources |\n| `upsertSourceId` | `1007` | Upsert and Delete |\n| `companyId` | `101` | company of both documents |\n| `theme` | `Teacher Development` | theme sent by Upload and Update |\n\nIDs are numeric strings. In JSON bodies keep the quotes (`\"1001\"`): the API types them as strings, so a bare number returns 422 (see the Check similarity and Verify sources examples).\n\n**IDs in the examples**: 1001 main document, 1002 minimal upload, 1003 markdown upload (company 102), 1004 CSV upload (company 102), 1005 theme from metadata, 1006 content from a URL, 1007 upsert, 1008 PDF, 1009 DOCX, 1010 XLSX, 1099 requests that fail validation, 999999 a document that doesn't exist. Companies: 101, 102 and 999 (no documents).\n\n**Headers**: every request sends `Accept: application/json`, and JSON requests also send `Content-Type: application/json`. Form-data requests let Postman set the multipart Content-Type. There is no authentication.\n\n**Examples** were captured from a live run against an empty Qdrant collection, in this order: uploads, search and utilities, update, upsert, metadata, theme, delete. Examples marked *(illustrative)* cover failures that can't be triggered on demand (Qdrant or Redis outages, timeouts, very large files); their bodies use the service's real message text.\n\n**Known issues** (current behavior, shown as-is):\n- Search: `top_k` <= 0 with a query returns a plain-text 500, not 422. Without a query, a negative `top_k` returns all documents except the last |top_k|.\n- Text search: `top_k` <= 0 returns a plain-text 500.\n- Upload: a CSV without `SL NO` or a PDF with no text returns 500 with the 400 message inside.\n- PUT / upsert: invalid `metadata` JSON is silently ignored (POST returns 400).\n- `POST /api/query/`: every valid request returns 500.\n- `GET /api/health`: 503 whenever `REDIS_CACHE_ENABLED=false`, even when Qdrant is up.\n- `DELETE /api/cache/redis`: 200 even when the cache is disabled.\n",
+		"description": "Every endpoint of the vectorization service. Each API is one ready-to-send request; its error and edge cases are saved examples under it.\n\n**Folders** (run top to bottom)\n- **Ingestion**: Upload document, Update document, Upsert document, Update metadata, Update theme, Delete document\n- **Search**: Search, Text search, Check similarity, Verify sources\n- **Service**: Health check, Clear Redis cache, Legacy query\n- **Acronyms**: Bulk upload acronyms, List acronyms, Change acronym status\n\n**How to run**\n1. Start the service (`./start_mac.sh`, or uvicorn on port 8000).\n2. Upload, Update and Upsert have an empty `file` field: in the Body tab choose a file, then save the request so the Collection Runner sends it too. The field's description says which kind of file. Without a file these three return 422.\n3. Set the `baseUrl` collection variable: `http://localhost:8000` locally. Other environments serve the API under `/vector`, e.g. `https://<host>/vector`.\n4. Send any request, or run the whole collection in the Collection Runner. Every request has a status-code test.\n\nA full run leaves document 1001 stored, so it can be run again. Delete document removes the Upsert document (1007), so the Search folder still finds 1001.\n\n**Variables**\n\n| Variable | Value | Used by |\n|---|---|---|\n| `baseUrl` | `http://localhost:8000` | every request |\n| `sourceId` | `1001` | Upload, Update, Update metadata, Update theme, Check similarity, Verify sources |\n| `upsertSourceId` | `1007` | Upsert and Delete |\n| `companyId` | `101` | company of both documents |\n| `theme` | `Teacher Development` | theme sent by Upload and Update |\n| `acronym` | `ZZTEST` | test acronym used by the Acronyms folder |\n\nIDs are numeric strings. In JSON bodies keep the quotes (`\"1001\"`): the API types them as strings, so a bare number returns 422 (see the Check similarity and Verify sources examples).\n\n**IDs in the examples**: 1001 main document, 1002 minimal upload, 1003 markdown upload (company 102), 1004 CSV upload (company 102), 1005 theme from metadata, 1006 content from a URL, 1007 upsert, 1008 PDF, 1009 DOCX, 1010 XLSX, 1099 requests that fail validation, 999999 a document that doesn't exist. Companies: 101, 102 and 999 (no documents).\n\n**Headers**: every request sends `Accept: application/json`, and JSON requests also send `Content-Type: application/json`. Form-data requests let Postman set the multipart Content-Type. There is no authentication.\n\n**Examples** were captured from a live run against an empty Qdrant collection, in this order: uploads, search and utilities, update, upsert, metadata, theme, delete. Examples marked *(illustrative)* cover failures that can't be triggered on demand (Qdrant or Redis outages, timeouts, very large files); their bodies use the service's real message text.\n\n**Known issues** (current behavior, shown as-is):\n- Search: `top_k` <= 0 with a query returns a plain-text 500, not 422. Without a query, a negative `top_k` returns all documents except the last |top_k|.\n- Text search: `top_k` <= 0 returns a plain-text 500.\n- Upload: a CSV without `SL NO` or a PDF with no text returns 500 with the 400 message inside.\n- PUT / upsert: invalid `metadata` JSON is silently ignored (POST returns 400).\n- `POST /api/query/`: every valid request returns 500.\n- `GET /api/health`: 503 whenever `REDIS_CACHE_ENABLED=false`, even when Qdrant is up.\n- `DELETE /api/cache/redis`: 200 even when the cache is disabled.\n",
 		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
 	},
 	"item": [
@@ -7078,6 +7078,877 @@
 					]
 				}
 			]
+		},
+		{
+			"name": "Acronyms",
+			"description": "Manage the acronym dictionary used by search. Run top to bottom: Bulk upload stores the test acronym `{{acronym}}` (ZZTEST) as active, List finds it, and Change status turns it off. A run leaves ZZTEST stored as inactive, so it can be run again.",
+			"item": [
+				{
+					"name": "Bulk upload acronyms",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"Status is 200 OK\", function () {",
+									"    pm.response.to.have.status(200);",
+									"});"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Accept",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "formdata",
+							"formdata": [
+								{
+									"key": "file",
+									"type": "file",
+									"description": "Required. A CSV file with columns acronym, expansions (required), description, is_active (optional). The examples used a file with the row ZZTEST,Test Acronym|Trial Acronym,Postman test acronym,true.",
+									"src": []
+								}
+							]
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/acronyms/bulkUpload",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"acronyms",
+								"bulkUpload"
+							]
+						},
+						"description": "**POST /api/acronyms/bulkUpload**\n\nAdds or changes acronyms from a CSV file. Bad rows are returned in `errors`; the other rows are saved in one transaction. The acronym cache is refreshed after the save.\n\n**Body** (form-data): `file`, a CSV of at most `ACRONYM_BULK_UPLOAD_MAX_SIZE_MB` (default 5 MB).\n\n| Column | Required | Meaning |\n|---|---|---|\n| `acronym` | Yes | Letters only, saved in uppercase. |\n| `expansions` | Yes, unless `is_active` is `false` | Full forms; separate several with `\\|`. |\n| `description` | No | Free text. |\n| `is_active` | No | `true` or empty: saved as `status=active`, `source=user`. `false`: turns off an existing acronym (`inactive`) and keeps its expansions. Any other value is a row error. |\n\nTo run it, choose a CSV file in the Body tab and save the request. Without a file it returns 422. The examples used:\n\n```\nacronym,expansions,description,is_active\nZZTEST,Test Acronym|Trial Acronym,Postman test acronym,true\n```\n\n**Saved examples** (open Examples under this request to see each case's exact request and response):\n- `200 created`: A new acronym: saved as status active, source user.\n- `200 re-run (updated)`: The same file again: the row exists, so it is updated and set active again.\n- `200 with row errors`: Bad rows are listed in errors; the good rows are saved. File rows: a valid row, an active row with no expansions, is_active=yes, is_active=false for an acronym that does not exist, and a duplicate acronym.\n- `400 missing required column`: The file has no expansions column.\n- `400 unsupported column`: The file has a column the API does not know.\n- `400 no data rows`: The file has only the header row.\n- `422 no file`: The request has no file field."
+					},
+					"response": [
+						{
+							"name": "200 created",
+							"originalRequest": {
+								"method": "POST",
+								"header": [
+									{
+										"key": "Accept",
+										"value": "application/json"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/api/acronyms/bulkUpload",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"api",
+										"acronyms",
+										"bulkUpload"
+									]
+								},
+								"description": "A new acronym: saved as status active, source user.",
+								"body": {
+									"mode": "formdata",
+									"formdata": [
+										{
+											"key": "file",
+											"type": "file",
+											"description": "Required. A CSV file with columns acronym, expansions (required), description, is_active (optional). The examples used a file with the row ZZTEST,Test Acronym|Trial Acronym,Postman test acronym,true.",
+											"src": []
+										}
+									]
+								}
+							},
+							"status": "OK",
+							"code": 200,
+							"_postman_previewlanguage": "json",
+							"header": [
+								{
+									"key": "Content-Type",
+									"value": "application/json"
+								}
+							],
+							"cookie": [],
+							"body": "{\n    \"received\": 1,\n    \"created\": 1,\n    \"updated\": 0,\n    \"deactivated\": 0,\n    \"cache_refreshed\": true,\n    \"errors\": [],\n    \"created_acronyms\": [\n        \"ZZTEST\"\n    ],\n    \"updated_acronyms\": [],\n    \"deactivated_acronyms\": []\n}"
+						},
+						{
+							"name": "200 re-run (updated)",
+							"originalRequest": {
+								"method": "POST",
+								"header": [
+									{
+										"key": "Accept",
+										"value": "application/json"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/api/acronyms/bulkUpload",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"api",
+										"acronyms",
+										"bulkUpload"
+									]
+								},
+								"description": "The same file again: the row exists, so it is updated and set active again.",
+								"body": {
+									"mode": "formdata",
+									"formdata": [
+										{
+											"key": "file",
+											"type": "file",
+											"description": "Required. A CSV file with columns acronym, expansions (required), description, is_active (optional). The examples used a file with the row ZZTEST,Test Acronym|Trial Acronym,Postman test acronym,true.",
+											"src": []
+										}
+									]
+								}
+							},
+							"status": "OK",
+							"code": 200,
+							"_postman_previewlanguage": "json",
+							"header": [
+								{
+									"key": "Content-Type",
+									"value": "application/json"
+								}
+							],
+							"cookie": [],
+							"body": "{\n    \"received\": 1,\n    \"created\": 0,\n    \"updated\": 1,\n    \"deactivated\": 0,\n    \"cache_refreshed\": true,\n    \"errors\": [],\n    \"created_acronyms\": [],\n    \"updated_acronyms\": [\n        \"ZZTEST\"\n    ],\n    \"deactivated_acronyms\": []\n}"
+						},
+						{
+							"name": "200 with row errors",
+							"originalRequest": {
+								"method": "POST",
+								"header": [
+									{
+										"key": "Accept",
+										"value": "application/json"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/api/acronyms/bulkUpload",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"api",
+										"acronyms",
+										"bulkUpload"
+									]
+								},
+								"description": "Bad rows are listed in errors; the good rows are saved. File rows: a valid row, an active row with no expansions, is_active=yes, is_active=false for an acronym that does not exist, and a duplicate acronym.",
+								"body": {
+									"mode": "formdata",
+									"formdata": [
+										{
+											"key": "file",
+											"type": "file",
+											"description": "Rows with errors.",
+											"src": []
+										}
+									]
+								}
+							},
+							"status": "OK",
+							"code": 200,
+							"_postman_previewlanguage": "json",
+							"header": [
+								{
+									"key": "Content-Type",
+									"value": "application/json"
+								}
+							],
+							"cookie": [],
+							"body": "{\n    \"received\": 5,\n    \"created\": 0,\n    \"updated\": 1,\n    \"deactivated\": 0,\n    \"cache_refreshed\": true,\n    \"errors\": [\n        {\n            \"index\": 1,\n            \"acronym\": \"ZZBAD\",\n            \"reason\": \"acronym and expansions must be non-empty after trimming whitespace (expansions may be empty when is_active is false)\"\n        },\n        {\n            \"index\": 2,\n            \"acronym\": \"ZZBAD2\",\n            \"reason\": \"acronym must be letters only (1-4 space-separated words; a lone word needs at least 2 letters) — this can never be detected in a search query otherwise\"\n        },\n        {\n            \"index\": 0,\n            \"acronym\": \"ZZTEST\",\n            \"reason\": \"duplicate acronym in batch, superseded by row 4\"\n        },\n        {\n            \"index\": 3,\n            \"acronym\": \"ZZNONE\",\n            \"reason\": \"acronym does not exist, so it cannot be deactivated\"\n        }\n    ],\n    \"created_acronyms\": [],\n    \"updated_acronyms\": [\n        \"ZZTEST\"\n    ],\n    \"deactivated_acronyms\": []\n}"
+						},
+						{
+							"name": "400 missing required column",
+							"originalRequest": {
+								"method": "POST",
+								"header": [
+									{
+										"key": "Accept",
+										"value": "application/json"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/api/acronyms/bulkUpload",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"api",
+										"acronyms",
+										"bulkUpload"
+									]
+								},
+								"description": "The file has no expansions column.",
+								"body": {
+									"mode": "formdata",
+									"formdata": [
+										{
+											"key": "file",
+											"type": "file",
+											"description": "Header: acronym,description.",
+											"src": []
+										}
+									]
+								}
+							},
+							"status": "Bad Request",
+							"code": 400,
+							"_postman_previewlanguage": "json",
+							"header": [
+								{
+									"key": "Content-Type",
+									"value": "application/json"
+								}
+							],
+							"cookie": [],
+							"body": "{\n    \"detail\": \"CSV must have columns ['acronym', 'expansions'], found ['acronym', 'description']\"\n}"
+						},
+						{
+							"name": "400 unsupported column",
+							"originalRequest": {
+								"method": "POST",
+								"header": [
+									{
+										"key": "Accept",
+										"value": "application/json"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/api/acronyms/bulkUpload",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"api",
+										"acronyms",
+										"bulkUpload"
+									]
+								},
+								"description": "The file has a column the API does not know.",
+								"body": {
+									"mode": "formdata",
+									"formdata": [
+										{
+											"key": "file",
+											"type": "file",
+											"description": "Header: acronym,expansions,owner.",
+											"src": []
+										}
+									]
+								}
+							},
+							"status": "Bad Request",
+							"code": 400,
+							"_postman_previewlanguage": "json",
+							"header": [
+								{
+									"key": "Content-Type",
+									"value": "application/json"
+								}
+							],
+							"cookie": [],
+							"body": "{\n    \"detail\": \"CSV has unsupported columns: ['owner']; allowed: ['acronym', 'description', 'expansions', 'is_active']\"\n}"
+						},
+						{
+							"name": "400 no data rows",
+							"originalRequest": {
+								"method": "POST",
+								"header": [
+									{
+										"key": "Accept",
+										"value": "application/json"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/api/acronyms/bulkUpload",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"api",
+										"acronyms",
+										"bulkUpload"
+									]
+								},
+								"description": "The file has only the header row.",
+								"body": {
+									"mode": "formdata",
+									"formdata": [
+										{
+											"key": "file",
+											"type": "file",
+											"description": "Header row only.",
+											"src": []
+										}
+									]
+								}
+							},
+							"status": "Bad Request",
+							"code": 400,
+							"_postman_previewlanguage": "json",
+							"header": [
+								{
+									"key": "Content-Type",
+									"value": "application/json"
+								}
+							],
+							"cookie": [],
+							"body": "{\n    \"detail\": \"CSV file has no data rows\"\n}"
+						},
+						{
+							"name": "422 no file",
+							"originalRequest": {
+								"method": "POST",
+								"header": [
+									{
+										"key": "Accept",
+										"value": "application/json"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/api/acronyms/bulkUpload",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"api",
+										"acronyms",
+										"bulkUpload"
+									]
+								},
+								"description": "The request has no file field."
+							},
+							"status": "Unprocessable Entity",
+							"code": 422,
+							"_postman_previewlanguage": "json",
+							"header": [
+								{
+									"key": "Content-Type",
+									"value": "application/json"
+								}
+							],
+							"cookie": [],
+							"body": "{\n    \"detail\": [\n        {\n            \"type\": \"missing\",\n            \"loc\": [\n                \"body\",\n                \"file\"\n            ],\n            \"msg\": \"Field required\",\n            \"input\": null\n        }\n    ]\n}"
+						}
+					]
+				},
+				{
+					"name": "List acronyms",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"Status is 200 OK\", function () {",
+									"    pm.response.to.have.status(200);",
+									"});"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Accept",
+								"value": "application/json"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/api/acronyms?prefix={{acronym}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"acronyms"
+							],
+							"query": [
+								{
+									"key": "prefix",
+									"value": "{{acronym}}",
+									"description": "Optional. Case-insensitive match on the start of the acronym."
+								},
+								{
+									"key": "status",
+									"value": "pending",
+									"description": "Optional. active, pending, inactive or rejected; omit for all. pending lists the acronyms waiting for review.",
+									"disabled": true
+								},
+								{
+									"key": "limit",
+									"value": "50",
+									"description": "Optional. 1 to 500, default 50.",
+									"disabled": true
+								},
+								{
+									"key": "offset",
+									"value": "0",
+									"description": "Optional. Default 0.",
+									"disabled": true
+								}
+							]
+						},
+						"description": "**GET /api/acronyms**\n\nLists the acronym dictionary from Postgres, sorted by acronym. Each item has `status` (`active`, `pending`, `inactive` or `rejected`) and `source` (`user` or `llm`).\n\n**Query** (all optional): `prefix`, `status`, `limit` (1 to 500, default 50), `offset`. Turn on `status=pending` in the Params tab to get the review list.\n\n**Saved examples** (open Examples under this request to see each case's exact request and response):\n- `200 by prefix`: Acronyms that start with the prefix.\n- `200 pending (review list)`: Acronyms the LLM found that are waiting for review.\n- `400 unknown status`: A status value that does not exist."
+					},
+					"response": [
+						{
+							"name": "200 by prefix",
+							"originalRequest": {
+								"method": "GET",
+								"header": [
+									{
+										"key": "Accept",
+										"value": "application/json"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/api/acronyms?prefix={{acronym}}",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"api",
+										"acronyms"
+									],
+									"query": [
+										{
+											"key": "prefix",
+											"value": "{{acronym}}",
+											"description": "Optional. Case-insensitive match on the start of the acronym."
+										},
+										{
+											"key": "status",
+											"value": "pending",
+											"description": "Optional. active, pending, inactive or rejected; omit for all. pending lists the acronyms waiting for review.",
+											"disabled": true
+										},
+										{
+											"key": "limit",
+											"value": "50",
+											"description": "Optional. 1 to 500, default 50.",
+											"disabled": true
+										},
+										{
+											"key": "offset",
+											"value": "0",
+											"description": "Optional. Default 0.",
+											"disabled": true
+										}
+									]
+								},
+								"description": "Acronyms that start with the prefix."
+							},
+							"status": "OK",
+							"code": 200,
+							"_postman_previewlanguage": "json",
+							"header": [
+								{
+									"key": "Content-Type",
+									"value": "application/json"
+								}
+							],
+							"cookie": [],
+							"body": "{\n    \"total\": 1,\n    \"limit\": 50,\n    \"offset\": 0,\n    \"items\": [\n        {\n            \"acronym\": \"ZZTEST\",\n            \"expansions\": [\n                \"Test Acronym\",\n                \"Trial Acronym\"\n            ],\n            \"description\": \"Postman test acronym\",\n            \"status\": \"active\",\n            \"source\": \"user\",\n            \"created_by\": \"SYSTEM\",\n            \"updated_by\": \"SYSTEM\",\n            \"created_at\": \"2026-12-08T11:01:44.369697Z\",\n            \"updated_at\": \"2026-12-08T11:01:44.369697Z\"\n        }\n    ]\n}"
+						},
+						{
+							"name": "200 pending (review list)",
+							"originalRequest": {
+								"method": "GET",
+								"header": [
+									{
+										"key": "Accept",
+										"value": "application/json"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/api/acronyms?status=pending&limit=2",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"api",
+										"acronyms"
+									],
+									"query": [
+										{
+											"key": "status",
+											"value": "pending"
+										},
+										{
+											"key": "limit",
+											"value": "2"
+										}
+									]
+								},
+								"description": "Acronyms the LLM found that are waiting for review."
+							},
+							"status": "OK",
+							"code": 200,
+							"_postman_previewlanguage": "json",
+							"header": [
+								{
+									"key": "Content-Type",
+									"value": "application/json"
+								}
+							],
+							"cookie": [],
+							"body": "{\n    \"total\": 14,\n    \"limit\": 2,\n    \"offset\": 0,\n    \"items\": [\n        {\n            \"acronym\": \"APAAR\",\n            \"expansions\": [\n                \"Automated Permanent Academic Account Registry\"\n            ],\n            \"description\": null,\n            \"status\": \"pending\",\n            \"source\": \"llm\",\n            \"created_by\": \"SYSTEM\",\n            \"updated_by\": \"SYSTEM\",\n            \"created_at\": \"2026-12-04T04:59:03.720106Z\",\n            \"updated_at\": \"2026-12-04T04:59:03.720106Z\"\n        },\n        {\n            \"acronym\": \"GER\",\n            \"expansions\": [\n                \"Gross Enrolment Ratio\"\n            ],\n            \"description\": null,\n            \"status\": \"pending\",\n            \"source\": \"llm\",\n            \"created_by\": \"SYSTEM\",\n            \"updated_by\": \"SYSTEM\",\n            \"created_at\": \"2026-12-04T05:04:38.251388Z\",\n            \"updated_at\": \"2026-12-04T05:04:38.251388Z\"\n        }\n    ]\n}"
+						},
+						{
+							"name": "400 unknown status",
+							"originalRequest": {
+								"method": "GET",
+								"header": [
+									{
+										"key": "Accept",
+										"value": "application/json"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/api/acronyms?status=deleted",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"api",
+										"acronyms"
+									],
+									"query": [
+										{
+											"key": "status",
+											"value": "deleted"
+										}
+									]
+								},
+								"description": "A status value that does not exist."
+							},
+							"status": "Bad Request",
+							"code": 400,
+							"_postman_previewlanguage": "json",
+							"header": [
+								{
+									"key": "Content-Type",
+									"value": "application/json"
+								}
+							],
+							"cookie": [],
+							"body": "{\n    \"detail\": \"status must be one of ['active', 'pending', 'inactive', 'rejected'], got 'deleted'\"\n}"
+						}
+					]
+				},
+				{
+					"name": "Change acronym status",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"Status is 200 OK\", function () {",
+									"    pm.response.to.have.status(200);",
+									"});"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "PATCH",
+						"header": [
+							{
+								"key": "Accept",
+								"value": "application/json"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"status\": \"inactive\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/acronyms/{{acronym}}/status",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"acronyms",
+								"{{acronym}}",
+								"status"
+							]
+						},
+						"description": "**PATCH /api/acronyms/{acronym}/status**\n\nApproves, rejects, turns off or turns on an acronym. The row is never deleted. The acronym cache is refreshed; a turned-off acronym is also not sent to the LLM again.\n\n**Body**: `{\"status\": \"...\"}`. Allowed changes:\n\n| From | To |\n|---|---|\n| `pending` | `active` (approve), `rejected` |\n| `active` | `inactive` |\n| `inactive` | `active` |\n| `rejected` | `active` |\n\nRun Bulk upload acronyms first: it sets `{{acronym}}` active, so this request (active to inactive) returns 200 on every run.\n\n**Saved examples** (open Examples under this request to see each case's exact request and response):\n- `200 active to inactive`: Turns the acronym off; the row stays.\n- `409 change not allowed`: inactive can only change to active.\n- `404 unknown acronym`: The acronym does not exist.\n- `400 unknown status`: A status value that does not exist.\n- `422 no status`: The body has no status field."
+					},
+					"response": [
+						{
+							"name": "200 active to inactive",
+							"originalRequest": {
+								"method": "PATCH",
+								"header": [
+									{
+										"key": "Accept",
+										"value": "application/json"
+									},
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/api/acronyms/{{acronym}}/status",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"api",
+										"acronyms",
+										"{{acronym}}",
+										"status"
+									]
+								},
+								"description": "Turns the acronym off; the row stays.",
+								"body": {
+									"mode": "raw",
+									"raw": "{\n    \"status\": \"inactive\"\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							},
+							"status": "OK",
+							"code": 200,
+							"_postman_previewlanguage": "json",
+							"header": [
+								{
+									"key": "Content-Type",
+									"value": "application/json"
+								}
+							],
+							"cookie": [],
+							"body": "{\n    \"previous_status\": \"active\",\n    \"cache_refreshed\": true,\n    \"item\": {\n        \"acronym\": \"ZZTEST\",\n        \"expansions\": [\n            \"Test Acronym\",\n            \"Trial Acronym\"\n        ],\n        \"description\": \"Postman test acronym\",\n        \"status\": \"inactive\",\n        \"source\": \"user\",\n        \"created_by\": \"SYSTEM\",\n        \"updated_by\": \"SYSTEM\",\n        \"created_at\": \"2026-12-08T11:01:44.369697Z\",\n        \"updated_at\": \"2026-12-08T11:01:44.392119Z\"\n    }\n}"
+						},
+						{
+							"name": "409 change not allowed",
+							"originalRequest": {
+								"method": "PATCH",
+								"header": [
+									{
+										"key": "Accept",
+										"value": "application/json"
+									},
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/api/acronyms/{{acronym}}/status",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"api",
+										"acronyms",
+										"{{acronym}}",
+										"status"
+									]
+								},
+								"description": "inactive can only change to active.",
+								"body": {
+									"mode": "raw",
+									"raw": "{\n    \"status\": \"rejected\"\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							},
+							"status": "Conflict",
+							"code": 409,
+							"_postman_previewlanguage": "json",
+							"header": [
+								{
+									"key": "Content-Type",
+									"value": "application/json"
+								}
+							],
+							"cookie": [],
+							"body": "{\n    \"detail\": \"acronym 'ZZTEST' is inactive and cannot change to rejected; allowed: ['active']\"\n}"
+						},
+						{
+							"name": "404 unknown acronym",
+							"originalRequest": {
+								"method": "PATCH",
+								"header": [
+									{
+										"key": "Accept",
+										"value": "application/json"
+									},
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/api/acronyms/ZZNOPE/status",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"api",
+										"acronyms",
+										"ZZNOPE",
+										"status"
+									]
+								},
+								"description": "The acronym does not exist.",
+								"body": {
+									"mode": "raw",
+									"raw": "{\n    \"status\": \"active\"\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							},
+							"status": "Not Found",
+							"code": 404,
+							"_postman_previewlanguage": "json",
+							"header": [
+								{
+									"key": "Content-Type",
+									"value": "application/json"
+								}
+							],
+							"cookie": [],
+							"body": "{\n    \"detail\": \"acronym 'ZZNOPE' does not exist\"\n}"
+						},
+						{
+							"name": "400 unknown status",
+							"originalRequest": {
+								"method": "PATCH",
+								"header": [
+									{
+										"key": "Accept",
+										"value": "application/json"
+									},
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/api/acronyms/{{acronym}}/status",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"api",
+										"acronyms",
+										"{{acronym}}",
+										"status"
+									]
+								},
+								"description": "A status value that does not exist.",
+								"body": {
+									"mode": "raw",
+									"raw": "{\n    \"status\": \"deleted\"\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							},
+							"status": "Bad Request",
+							"code": 400,
+							"_postman_previewlanguage": "json",
+							"header": [
+								{
+									"key": "Content-Type",
+									"value": "application/json"
+								}
+							],
+							"cookie": [],
+							"body": "{\n    \"detail\": \"status must be one of ['active', 'pending', 'inactive', 'rejected'], got 'deleted'\"\n}"
+						},
+						{
+							"name": "422 no status",
+							"originalRequest": {
+								"method": "PATCH",
+								"header": [
+									{
+										"key": "Accept",
+										"value": "application/json"
+									},
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/api/acronyms/{{acronym}}/status",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"api",
+										"acronyms",
+										"{{acronym}}",
+										"status"
+									]
+								},
+								"description": "The body has no status field.",
+								"body": {
+									"mode": "raw",
+									"raw": "{}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							},
+							"status": "Unprocessable Entity",
+							"code": 422,
+							"_postman_previewlanguage": "json",
+							"header": [
+								{
+									"key": "Content-Type",
+									"value": "application/json"
+								}
+							],
+							"cookie": [],
+							"body": "{\n    \"detail\": [\n        {\n            \"type\": \"missing\",\n            \"loc\": [\n                \"body\",\n                \"status\"\n            ],\n            \"msg\": \"Field required\",\n            \"input\": {}\n        }\n    ]\n}"
+						}
+					]
+				}
+			]
 		}
 	],
 	"auth": {
@@ -7130,6 +8001,10 @@
 			"key": "theme",
 			"value": "Teacher Development",
 			"type": "string"
+		},
+		{
+			"key": "acronym",
+			"value": "ZZTEST"
 		}
 	]
 }
