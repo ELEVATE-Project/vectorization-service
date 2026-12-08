@@ -65,14 +65,15 @@ def validate_acronym_row(
 ) -> Tuple[Optional[str], Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
     """Check one CSV row; returns (acronym, entry, None) or (acronym, None, error).
 
-    The entry holds index, expansions, description and is_active. Checks that need
-    the whole batch or the database (duplicates, unknown acronym) stay in bulk_upsert.
+    The entry holds index, expansions, description and status (from the CSV is_active
+    column). Checks that need the whole batch or the database (duplicates, unknown
+    acronym) stay in bulk_upsert.
     """
     raw_acronym = (row.get(const.ACRONYM_CSV_COLUMN_ACRONYM) or "").strip()
     acronym = raw_acronym.upper()
     expansions = split_expansions(row.get(const.ACRONYM_CSV_COLUMN_EXPANSIONS) or "")
     description = (row.get(const.ACRONYM_CSV_COLUMN_DESCRIPTION) or "").strip() or None
-    status = (row.get(const.ACRONYM_CSV_COLUMN_IS_ACTIVE) or "").strip().lower()
+    is_active_text = (row.get(const.ACRONYM_CSV_COLUMN_IS_ACTIVE) or "").strip().lower()
 
     def error(reason: str, key: Optional[str] = acronym) -> Tuple[str, None, Dict[str, Any]]:
         return acronym, None, {"index": index, "acronym": key or None, "reason": reason}
@@ -90,19 +91,19 @@ def validate_acronym_row(
         return error(msg.ACRONYM_ROW_INVALID_KEY.format(max_words=settings.ACRONYM_MAX_PHRASE_WORDS))
 
     # Optional: missing means active; anything but true/false is a row error.
-    if status not in ("", "true", "false"):
-        return error(msg.ACRONYM_ROW_INVALID_IS_ACTIVE.format(status=status))
-    is_active = status != "false"
+    if is_active_text not in ("", "true", "false"):
+        return error(msg.ACRONYM_ROW_INVALID_IS_ACTIVE.format(status=is_active_text))
+    status = const.STATUS_INACTIVE if is_active_text == "false" else const.STATUS_ACTIVE
 
     # A deactivation keeps the stored expansions, so it needs none.
-    if is_active and not expansions:
+    if status == const.STATUS_ACTIVE and not expansions:
         return error(msg.ACRONYM_ROW_EMPTY)
 
     if len(acronym) > ACRONYM_MAX_LENGTH:
         # Reject here: an over-length value would fail the whole multi-row INSERT.
         return error(msg.ACRONYM_ROW_TOO_LONG.format(max_length=ACRONYM_MAX_LENGTH))
 
-    entry = {"index": index, "expansions": expansions, "description": description, "is_active": is_active}
+    entry = {"index": index, "expansions": expansions, "description": description, "status": status}
     return acronym, entry, None
 
 

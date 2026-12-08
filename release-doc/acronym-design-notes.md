@@ -230,8 +230,7 @@ A database error returns 500. Bulk upload can also change a status: `is_active=t
 sets `active` (and `source=user`), `is_active=false` sets `inactive` from any status.
 
 `GET /api/acronyms` also takes `status` (`active`, `pending`, `inactive` or `rejected`);
-`status=pending` is the review list. Any other value gets `400`. With `is_active` too,
-both filters apply.
+`status=pending` is the review list. Any other value gets `400`.
 
 ## Settings
 
@@ -283,8 +282,8 @@ outside 1 to 10000, or the `translations` table cannot be created.
 - `status`: `active`, `pending` (found by the LLM, not reviewed), `inactive` or
   `rejected`. `source`: `user` (bulk upload or seed CSV) or `llm`. Check constraints
   allow only these values; the names are in `app/constants/constants.py`.
-- The API keeps `is_active`: in the CSV, `true` saves `active` and `false` saves
-  `inactive`; in `GET /api/acronyms`, `is_active` is `true` only for `active` rows.
+- The bulk-upload CSV keeps its `is_active` column: `true` saves `active` and `false`
+  saves `inactive`. `GET /api/acronyms` has only `status`, as a filter and in each item.
 - Migrations: `fcd65d39a795` is the starting point; `f13a664a31b6` creates
   `acronym_mapping` and loads `data/acronyms.csv`; `5b7dea819fa4` converts tables made
   by earlier versions of `f13a664a31b6`; `977c1515a8e6` replaces `is_active` with
@@ -329,15 +328,17 @@ service does not start with it when `ACRONYM_LLM_ENABLED=true`.
   Indian school education, and for at most `ACRONYM_LLM_MAX_EXPANSIONS` official full
   forms: national-level meanings first, then state-level ones. The answer is saved
   for the word and reused by every later search, so it must not depend on one query:
-  the AI gives every common school-education meaning, and the query only orders
-  them (best fit first) and never drops one. Normal words, names, places, products, typos, other-field acronyms,
+  the AI answers as for the word alone and gives every common school-education
+  meaning, most used first; the query only helps read the word and never chooses,
+  drops or orders a meaning (search ranks against each query). Normal words, names, places, products, typos, other-field acronyms,
   meanings of one school or district only, and unsure words must be marked as not
   acronyms; standard units every district or block has (such as block resource
   centres) are allowed. The query is sent as untrusted data.
 - The answer is a forced tool call, `report_acronym_expansions`:
   `{"results": [{"word": "NIPUN", "is_acronym": true, "expansions": ["..."]}]}`.
   If the model writes the JSON in the message text instead, that is read too.
-- The answer is cleaned: words we did not ask about are dropped; full forms are
+- The answer is cleaned: words we did not ask about are dropped; a second answer for
+  the same word is dropped (the first usable one wins); full forms are
   trimmed, deduplicated (any case) and capped; a full form equal to the word is dropped.
   The result is `{word: full forms}`, where `[]` means "not an acronym".
 - The found acronyms are added to the detected ones, so the same search writes them out.

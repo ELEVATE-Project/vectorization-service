@@ -6,6 +6,7 @@ import requests
 
 from app.config import settings
 from app.constants import constants as const
+from app.constants import endpoints
 
 
 class AIServiceError(Exception):
@@ -19,7 +20,7 @@ def chat(messages: List[Dict[str, str]], tools: List[Dict[str, Any]], tool_choic
     One try only, no retry: search waits for this call.
     """
     request_id = str(uuid.uuid4())
-    url = f"{settings.AI_SERVICE_BASE_URL.rstrip('/')}{const.AI_SERVICE_CHAT_PATH}"
+    url = f"{settings.AI_SERVICE_BASE_URL.rstrip('/')}{endpoints.AI_SERVICE_CHAT_PATH}"
     payload = {
         "provider": settings.AI_SERVICE_PROVIDER,
         "model": settings.AI_SERVICE_MODEL,

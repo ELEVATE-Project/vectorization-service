@@ -54,8 +54,7 @@ ACRONYM_LLM_CALL_COUNT_KEY = "acronym_llm_calls"
 ACRONYM_LLM_CALL_COUNT_WINDOW_SECONDS = 60
 # Shorter words are never candidates; one letter is too ambiguous to expand.
 ACRONYM_CANDIDATE_MIN_LETTERS = 2
-# AI service chat endpoint, and the tool the LLM must call to give its answer.
-AI_SERVICE_CHAT_PATH = "/v1/chat"
+# The tool the LLM must call to give its answer.
 ACRONYM_LLM_TOOL_NAME = "report_acronym_expansions"
 # Cap on the answer length; a real answer for a few words is about 100 tokens.
 ACRONYM_LLM_MAX_TOKENS = 1024

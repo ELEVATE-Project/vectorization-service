@@ -45,7 +45,7 @@ When an upload, replace or upsert sends `metadata.markdown_url`, the service fet
   - Existing rows: `is_active=true` becomes `active`, `false` becomes `inactive`; all get `source=user`.
 - **Search reads `active` and `pending` rows** (Redis and Postgres); `inactive` and `rejected` rows are never used.
 - **Bulk upload is unchanged for callers.** The CSV keeps its `is_active` column: `true` saves `status=active, source=user` (this also takes over a row the LLM found), `false` saves `status=inactive`.
-- **`GET /api/acronyms`:** each item keeps `is_active` (`true` when status is `active`) and adds `status` and `source`. The `is_active` filter: `true` = status `active`, `false` = any other status. New `status` filter (`active`, `pending`, `inactive` or `rejected`); `status=pending` lists the acronyms waiting for review.
+- **`GET /api/acronyms`:** `status` replaces `is_active`. Each item drops `is_active` and adds `status` and `source`. The `is_active` filter is removed. New `status` filter (`active`, `pending`, `inactive` or `rejected`); `status=pending` lists the acronyms waiting for review.
 - **Admin review endpoint `PATCH /api/acronyms/{acronym}/status`**, body `{"status": "<new status>"}` (same token check as the other acronym routes; `400` for an unknown status, `409` for a change that is not allowed, `404` for an unknown acronym):
   - `pending` -> `active` (approve) or `rejected` (the LLM was wrong).
   - `active` -> `inactive` (soft delete, the row stays).
@@ -72,6 +72,62 @@ When an upload, replace or upsert sends `metadata.markdown_url`, the service fet
 | `ALLOWED_HOST` | `*` | Frontend origins whose browser pages may call the API (CORS), comma-separated. Full origin: scheme and host, plus the port if not the default; no path. `*` allows every origin. Empty allows no origin, as in 2.2.0. Example: `https://app.example.org`. |
 
 `INTERNAL_API_TOKEN` (from 2.2.0) is the token value for this check. It is still required: the service does not start without it.
+
+### Environment setup: copy-paste blocks
+
+The two blocks below hold the same keys and values. Use the JSON block for Vault and the `KEY=value` block for a local `.env`. Neither block has comments, so it can be pasted as it is. Replace every `<...>` value first.
+
+> **Note: values to update for each environment (QA, prod)**
+>
+> | Key | What to put | Needed when |
+> |---|---|---|
+> | `AI_SERVICE_BASE_URL`, `AI_SERVICE_TOKEN`, `AI_SERVICE_TENANT_ID`, `AI_SERVICE_PROVIDER`, `AI_SERVICE_MODEL` | The same AI service gateway values commons uses in that environment. | Only when `ACRONYM_LLM_ENABLED=true` |
+> | `MARKDOWN_URL_ALLOWED_HOSTS` | Optional. The host the markdown files are served from, for example `static.example.org`. `*` allows any host. | Only to restrict URL uploads |
+> | `ALLOWED_HOST` | Optional. The frontend origin, for example `https://app.example.org`. `*` allows any origin. | Only to restrict browser (CORS) calls |
+>
+> - `INTERNAL_TOKEN_ENFORCED`: keep `false` at first; set `true` after every caller sends the header (Deployment step 3).
+> - `ACRONYM_LLM_ENABLED=true` also needs `CACHE_ENABLED=true`; the service does not start otherwise.
+> - All other keys can keep the values shown.
+
+**Vault (JSON):**
+
+```json
+{
+  "INTERNAL_TOKEN_ENFORCED": "false",
+  "MARKDOWN_URL_ALLOWED_HOSTS": "*",
+  "ALLOWED_HOST": "*",
+  "ACRONYM_LLM_ENABLED": "false",
+  "ACRONYM_CANDIDATE_ZIPF_THRESHOLD": "4.0",
+  "ACRONYM_LLM_TIMEOUT_SECONDS": "5",
+  "ACRONYM_LLM_MAX_EXPANSIONS": "3",
+  "ACRONYM_LLM_NEGATIVE_CACHE_TTL": "604800",
+  "ACRONYM_LLM_MAX_CALLS_PER_MINUTE": "30",
+  "AI_SERVICE_BASE_URL": "<AI_SERVICE_BASE_URL>",
+  "AI_SERVICE_TOKEN": "<AI_SERVICE_TOKEN>",
+  "AI_SERVICE_TENANT_ID": "<AI_SERVICE_TENANT_ID>",
+  "AI_SERVICE_PROVIDER": "<AI_SERVICE_PROVIDER>",
+  "AI_SERVICE_MODEL": "<AI_SERVICE_MODEL>"
+}
+```
+
+**`.env` (KEY=value):**
+
+```dotenv
+INTERNAL_TOKEN_ENFORCED=false
+MARKDOWN_URL_ALLOWED_HOSTS=*
+ALLOWED_HOST=*
+ACRONYM_LLM_ENABLED=false
+ACRONYM_CANDIDATE_ZIPF_THRESHOLD=4.0
+ACRONYM_LLM_TIMEOUT_SECONDS=5
+ACRONYM_LLM_MAX_EXPANSIONS=3
+ACRONYM_LLM_NEGATIVE_CACHE_TTL=604800
+ACRONYM_LLM_MAX_CALLS_PER_MINUTE=30
+AI_SERVICE_BASE_URL=<AI_SERVICE_BASE_URL>
+AI_SERVICE_TOKEN=<AI_SERVICE_TOKEN>
+AI_SERVICE_TENANT_ID=<AI_SERVICE_TENANT_ID>
+AI_SERVICE_PROVIDER=<AI_SERVICE_PROVIDER>
+AI_SERVICE_MODEL=<AI_SERVICE_MODEL>
+```
 
 ---
 

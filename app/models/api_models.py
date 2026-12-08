@@ -395,7 +395,6 @@ class AcronymItem(BaseModel):
     acronym: str
     expansions: List[str]
     description: Optional[str] = None
-    is_active: bool = Field(..., description="True when status is active")
     status: str = Field(..., description="active, pending (found by the LLM, not reviewed), inactive or rejected")
     source: str = Field(..., description="user (bulk upload or seed CSV) or llm")
     created_by: str

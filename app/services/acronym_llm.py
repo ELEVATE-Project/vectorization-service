@@ -142,6 +142,9 @@ def _clean_llm_results(arguments: Dict[str, Any], candidates: List[str]) -> Dict
         if word not in candidates:
             logger.info(f"[ACRONYM_LLM] ignored answer for {word!r}: not a candidate")
             continue
+        if word in llm_expansions:
+            logger.info(f"[ACRONYM_LLM] ignored answer for {word!r}: second answer for the same word")
+            continue
 
         is_acronym = result.get("is_acronym")
         if is_acronym is False:

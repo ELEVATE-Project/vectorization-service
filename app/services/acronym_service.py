@@ -265,8 +265,8 @@ def bulk_upsert(rows: List[dict]) -> Tuple[List[str], List[str], List[str], List
     acronym_table = AcronymMapping.__table__
     now = datetime.now(timezone.utc)
     incoming_acronyms = list(valid_by_acronym.keys())
-    to_upsert = [a for a in incoming_acronyms if valid_by_acronym[a]["is_active"]]
-    to_deactivate = [a for a in incoming_acronyms if not valid_by_acronym[a]["is_active"]]
+    to_upsert = [a for a in incoming_acronyms if valid_by_acronym[a]["status"] == const.STATUS_ACTIVE]
+    to_deactivate = [a for a in incoming_acronyms if valid_by_acronym[a]["status"] == const.STATUS_INACTIVE]
     # Batches in one transaction: Postgres allows at most 65,535 values per statement.
     batch_size = settings.ACRONYM_BULK_UPLOAD_BATCH_SIZE
 
@@ -419,24 +419,18 @@ def change_acronym_status(acronym: str, new_status: str) -> Tuple[AcronymMapping
 
 def list_acronyms(
     prefix: Optional[str] = None,
-    is_active: Optional[bool] = None,
     limit: int = 50,
     offset: int = 0,
     status: Optional[str] = None,
 ) -> Tuple[List[AcronymMapping], int]:
     """Rows for GET /api/acronyms from Postgres (the cache holds only active and pending rows).
 
-    `prefix` matches the start of the key; is_active=None returns all. Returns (rows, total).
-    is_active=True means status active; False means any other status (pending, inactive, rejected).
-    `status` keeps one status only; with is_active too, both filters apply.
+    `prefix` matches the start of the key; `status` keeps one status only; omit both
+    for all rows. Returns (rows, total).
     """
     db = SessionLocal()
     try:
         query = db.query(AcronymMapping)
-        if is_active is True:
-            query = query.filter(AcronymMapping.status == const.STATUS_ACTIVE)
-        if is_active is False:
-            query = query.filter(AcronymMapping.status != const.STATUS_ACTIVE)
         if status:
             query = query.filter(AcronymMapping.status == status)
         if prefix and prefix.strip():

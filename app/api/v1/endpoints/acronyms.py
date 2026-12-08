@@ -42,9 +42,6 @@ logger = logging.getLogger(__name__)
 )
 async def get_acronyms(
     prefix: Optional[str] = Query(None, description="Case-insensitive match against the start of the acronym key"),
-    is_active: Optional[bool] = Query(
-        None, description="true: status active; false: pending, inactive or rejected; omit for all"
-    ),
     limit: int = Query(50, ge=1, le=500),
     offset: int = Query(0, ge=0),
     status: Optional[str] = Query(None, description="active, pending, inactive or rejected; omit for all"),
@@ -59,7 +56,7 @@ async def get_acronyms(
             detail=msg.ACRONYM_STATUS_INVALID.format(allowed=list(const.ACRONYM_STATUSES), status=status),
         )
     rows, total = await run_in_threadpool(
-        list_acronyms, prefix=prefix, is_active=is_active, limit=limit, offset=offset, status=status
+        list_acronyms, prefix=prefix, limit=limit, offset=offset, status=status
     )
     return AcronymListResponse(
         total=total,
@@ -114,7 +111,6 @@ def _to_acronym_item(row: AcronymMapping) -> AcronymItem:
         acronym=row.acronym,
         expansions=row.expansions,
         description=row.description,
-        is_active=row.status == const.STATUS_ACTIVE,
         status=row.status,
         source=row.source,
         created_by=row.created_by,
