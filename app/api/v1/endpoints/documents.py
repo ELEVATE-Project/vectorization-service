@@ -1,9 +1,12 @@
-from fastapi import APIRouter, UploadFile, File, HTTPException, Form, Depends
+from fastapi import APIRouter, UploadFile, File, HTTPException, Form, Depends, BackgroundTasks
+from fastapi.responses import JSONResponse
 from typing import Optional, Dict, Any, List
 import json
 import logging
 from app.api.deps import verify_internal_token_if_enforced
 from app.constants import messages as msg
+from app.core.clients.upload_service import IndexingStatusReporter
+from app.utils.generic import is_http_url
 from app.services.document_processor import DocumentProcessor
 from app.services.similarity_service import SimilarityService
 from app.services.prioritized_search_service import PrioritizedSearchService
@@ -67,10 +70,18 @@ def parse_tags_form(tags: Optional[str] = Form(default=None)) -> Optional[List[s
     return [tag.strip() for tag in tags.split(',') if tag.strip()]
 
 
+def build_status_reporter(source_id: str, run_ref: Optional[str], callback_url: str) -> IndexingStatusReporter:
+    """The reporter that sends this file's indexing result to callback_url (400 if not http/https)."""
+    if not is_http_url(callback_url):
+        raise HTTPException(status_code=400, detail=msg.INVALID_CALLBACK_URL)
+    return IndexingStatusReporter(source_id, (run_ref or "").strip() or None, callback_url)
+
+
 # Upload a file (or metadata.markdown_url) and ingest it: extract text, chunk, embed
 # every chunk across the 5 dense fields (+ BM25 when enabled), and store the points in Qdrant.
 @router.post("/documents", status_code=201, dependencies=[Depends(verify_internal_token_if_enforced)])
 async def create_documents(
+        background_tasks: BackgroundTasks,
         file: UploadFile = File(...),
         priority: str = Form(default="P1"),
         source_id: Optional[str] = Form(default=None),
@@ -79,7 +90,9 @@ async def create_documents(
         summary: Optional[str] = Form(default=None),
         metadata: Optional[Dict[str, Any]] = Depends(parse_metadata_form),
         tags: Optional[List[str]] = Depends(parse_tags_form),
-        theme: Optional[str] = Form(default=None)
+        theme: Optional[str] = Form(default=None),
+        run_ref: Optional[str] = Form(default=None),
+        callback_url: Optional[str] = Form(default=None)
 ):
     """Create new documents by uploading and processing a file
 
@@ -96,15 +109,40 @@ async def create_documents(
              JSON format: ["tag1", "tag2", "tag3"]
              CSV format: "tag1, tag2, tag3"
         theme: One theme string, stored on every chunk for filtering (never embedded)
+        callback_url: The upload service's (Commons') callback endpoint, http or https. When
+             sent, the reply is a 202 at once, the file is indexed in the background, and
+             callback_url is called with PROCESSING when indexing starts, then COMPLETED or
+             FAILED (with failed_stage and reason). Without it nothing changes: the reply
+             waits for the result and no callback is sent.
+        run_ref: Echoed in the callback, so Commons can ignore callbacks from an older save
 
     Note:
     - metadata must be a JSON dict/object: {"key": "value"}
     - tags can be either JSON array ["tag1", "tag2"] OR comma-separated "tag1,tag2"
     - Leave metadata/tags/theme empty or don't send them if not needed
     - A blank theme is a 400; a theme also sent in metadata must match it
+    - callback_url needs a source_id: the callback names the file by it
     """
-    return await document_processor.process_upload(
-        file, priority, metadata, source_id, company_id, title, summary, tags, theme=theme
+    callback_url = (callback_url or "").strip()
+    if not callback_url:
+        return await document_processor.process_upload(
+            file, priority, metadata, source_id, company_id, title, summary, tags, theme=theme
+        )
+
+    # Checked before the 202: without it no callback could say which file it is about
+    if not source_id or not source_id.strip():
+        raise HTTPException(status_code=400, detail=msg.SOURCE_ID_REQUIRED)
+    reporter = build_status_reporter(source_id, run_ref, callback_url)
+
+    # The uploaded file stays readable in the background task: FastAPI closes it only after
+    # background tasks finish.
+    background_tasks.add_task(
+        document_processor.process_upload,
+        file, priority, metadata, source_id, company_id, title, summary, tags, theme=theme, reporter=reporter
+    )
+    return JSONResponse(
+        status_code=202,
+        content={"source_id": source_id.strip(), "status": msg.UPLOAD_ACCEPTED_STATUS},
     )
 
 

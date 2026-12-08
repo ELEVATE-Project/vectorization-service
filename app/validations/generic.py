@@ -1,6 +1,6 @@
 """Validation helpers shared across the service."""
 import secrets
-from typing import Optional
+from typing import Optional, Union
 
 from app.config import settings
 from app.constants import constants as const
@@ -15,6 +15,13 @@ def secret_matches(provided: Optional[str], configured: Optional[str]) -> bool:
         provided.encode("utf-8", "surrogateescape"),
         configured.encode("utf-8", "surrogateescape"),
     )
+
+
+def to_media_id(source_id: Optional[str]) -> Union[int, str]:
+    """Commons uses the Media id as source_id: an all-digit id becomes an int, any other stays a string."""
+    source_id = (source_id or "").strip()
+    # isascii: isdigit() is also true for digits like "²", which int() rejects
+    return int(source_id) if source_id.isascii() and source_id.isdigit() else source_id
 
 
 def check_required_env_variables() -> None:

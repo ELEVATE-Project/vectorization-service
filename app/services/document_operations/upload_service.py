@@ -17,6 +17,7 @@ from app.services.file_processors.docx_processor import DOCXProcessor
 from app.services.file_processors.xlsx_processor import XLSXProcessor
 from app.services.file_processors.text_processor import TextProcessor
 from app.services.url_text_extractor import URLTextExtractor
+from app.core.clients.upload_service import IndexingStatusReporter
 
 logger = logging.getLogger(__name__)
 
@@ -191,11 +192,13 @@ class UploadService(BaseDocumentOperation):
     async def process(self, file: UploadFile, priority: str, metadata: Dict[str, Any] = None,
                       source_id: str = None, company_id: str = None,
                       title: str = None, summary: str = None, tags: List[str] = None,
-                      theme: str = None, add_updated_at: bool = True):
+                      theme: str = None, add_updated_at: bool = True,
+                      reporter: Optional[IndexingStatusReporter] = None):
         """Process file upload with company_id support.
 
         add_updated_at=False (a replace of a stored document that has no updated_at) stores
         the chunks without metadata.updated_at; POST and every other caller keep the default.
+        reporter (POST with callback_url only) records the stage, so a FAILED callback can name it.
         """
         try:
             # Validate everything up front — a bad request should never reach
@@ -245,6 +248,10 @@ class UploadService(BaseDocumentOperation):
                     detail=msg.NO_CONTENT_EXTRACTED
                 )
 
+            # The chunks are ready: a failure from here on is reported at the EMBEDDING stage
+            if reporter:
+                reporter.enter_stage(const.INDEXING_STAGE_EMBEDDING)
+
             # Generate embeddings and upload
             upload_results = await self._upload_chunks(
                 processed_chunks, additional_metadata, source_id, company_id, title, summary, tags,
@@ -282,6 +289,32 @@ class UploadService(BaseDocumentOperation):
         except Exception as e:
             logger.error(f"Upload failed: {str(e)}")
             raise HTTPException(status_code=500, detail=msg.UPLOAD_FAILED.format(error=e))
+
+    async def process_and_report(self, file: UploadFile, priority: str, metadata: Dict[str, Any] = None,
+                                 source_id: str = None, company_id: str = None,
+                                 title: str = None, summary: str = None, tags: List[str] = None,
+                                 theme: str = None, *, reporter: IndexingStatusReporter):
+        """POST with callback_url: after the 202, send PROCESSING, run process(), then send
+        COMPLETED or FAILED.
+
+        A failure returns None instead of raising: nobody waits for the reply, and an error
+        raised from a background task only logs a traceback.
+        """
+        await reporter.started()
+        try:
+            result = await self.process(
+                file, priority, metadata, source_id, company_id, title, summary, tags,
+                theme=theme, reporter=reporter
+            )
+        except HTTPException as e:
+            await reporter.failed(e.detail)
+            return None
+        except Exception as e:
+            await reporter.failed(msg.UPLOAD_FAILED.format(error=e))
+            return None
+        # Only now: every chunk is stored
+        await reporter.completed()
+        return result
 
     async def _process_file_by_type(self, file_content: bytes, filename: str,
                                     priority: str, file_extension: str):
