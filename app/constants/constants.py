@@ -17,6 +17,33 @@ THEME_KEY = "theme"
 
 
 # =============================================================================
+# Indexing status callbacks to the upload service (POST /documents with callback_url)
+# =============================================================================
+
+# Media.status values this service sends: PROCESSING when the background job starts, then
+# COMPLETED or FAILED. Commons sets only QUEUED, when the file is saved.
+INDEXING_STATUS_PROCESSING = "PROCESSING"
+INDEXING_STATUS_COMPLETED = "COMPLETED"
+INDEXING_STATUS_FAILED = "FAILED"
+# Stages of a job, sent as failed_stage with FAILED; Commons writes it into the failure reason.
+INDEXING_STAGE_PROCESSING = "PROCESSING"    # request checks and reading the file into chunks
+INDEXING_STAGE_EMBEDDING = "EMBEDDING"      # embedding the chunks and writing them to Qdrant
+
+# The callback sends INTERNAL_API_TOKEN in the header Commons sends it to this service in
+# (internal_access_token), spelled with hyphens: proxies such as nginx drop headers with
+# underscores by default, and Django reads both spellings as the same header.
+COMMONS_CALLBACK_TOKEN_HEADER = "internal-access-token"
+# Seconds to wait for Commons to answer one attempt, so a hung Commons can't stall the job.
+COMMONS_CALLBACK_TIMEOUT_SECONDS = 10
+# Tries per callback (PROCESSING, COMPLETED or FAILED).
+COMMONS_CALLBACK_ATTEMPTS = 2
+# Wait before the second try; doubles for any later try.
+COMMONS_CALLBACK_FIRST_RETRY_WAIT_SECONDS = 2
+# Longest failure reason sent to Commons; the full text stays in this service's log.
+COMMONS_CALLBACK_REASON_MAX_CHARS = 2000
+
+
+# =============================================================================
 # Acronym search
 # =============================================================================
 
