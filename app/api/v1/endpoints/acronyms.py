@@ -9,10 +9,22 @@ from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import verify_internal_token_if_enforced
 from app.config import settings
+from app.constants import constants as const
 from app.constants import messages as msg
-from app.models.api_models import AcronymBulkUploadResponse, AcronymItem, AcronymListResponse
+from app.models.api_models import (
+    AcronymBulkUploadResponse,
+    AcronymItem,
+    AcronymListResponse,
+    AcronymStatusChangeRequest,
+    AcronymStatusChangeResponse,
+)
+from app.models.db_models import AcronymMapping
+from app.services.acronym_candidates import remember_llm_rejected
 from app.services.acronym_service import (
+    AcronymNotFoundError,
+    AcronymStatusChangeError,
     bulk_upsert,
+    change_acronym_status,
     invalidate_cache,
     list_acronyms,
     load_acronym_cache,
@@ -30,34 +42,81 @@ logger = logging.getLogger(__name__)
 )
 async def get_acronyms(
     prefix: Optional[str] = Query(None, description="Case-insensitive match against the start of the acronym key"),
-    is_active: Optional[bool] = Query(None, description="Filter by active status; omit to include both"),
     limit: int = Query(50, ge=1, le=500),
     offset: int = Query(0, ge=0),
+    status: Optional[str] = Query(None, description="active, pending, inactive or rejected; omit for all"),
 ):
     """List the acronym dictionary, active and inactive rows by default.
 
     Needs internal_access_token when INTERNAL_TOKEN_ENFORCED is true.
     """
+    if status is not None and status not in const.ACRONYM_STATUSES:
+        raise HTTPException(
+            status_code=400,
+            detail=msg.ACRONYM_STATUS_INVALID.format(allowed=list(const.ACRONYM_STATUSES), status=status),
+        )
     rows, total = await run_in_threadpool(
-        list_acronyms, prefix=prefix, is_active=is_active, limit=limit, offset=offset
+        list_acronyms, prefix=prefix, limit=limit, offset=offset, status=status
     )
     return AcronymListResponse(
         total=total,
         limit=limit,
         offset=offset,
-        items=[
-            AcronymItem(
-                acronym=row.acronym,
-                expansions=row.expansions,
-                description=row.description,
-                is_active=row.is_active,
-                created_by=row.created_by,
-                updated_by=row.updated_by,
-                created_at=row.created_at,
-                updated_at=row.updated_at,
-            )
-            for row in rows
-        ],
+        items=[_to_acronym_item(row) for row in rows],
+    )
+
+
+@router.patch(
+    "/{acronym}/status",
+    response_model=AcronymStatusChangeResponse,
+    dependencies=[Depends(verify_internal_token_if_enforced)],
+)
+async def change_status(acronym: str, request: AcronymStatusChangeRequest):
+    """Change an acronym's status: approve, turn off (soft delete, the row stays) or turn back on.
+
+    Allowed changes are in ACRONYM_STATUS_TRANSITIONS; an unknown status gets 400, a change that
+    is not allowed 409, an unknown acronym 404. A database error is not caught; FastAPI returns 500.
+    Needs internal_access_token when INTERNAL_TOKEN_ENFORCED is true.
+    """
+    new_status = request.status
+    if new_status not in const.ACRONYM_STATUSES:
+        raise HTTPException(
+            status_code=400,
+            detail=msg.ACRONYM_STATUS_INVALID.format(allowed=list(const.ACRONYM_STATUSES), status=new_status),
+        )
+
+    try:
+        row, previous_status = await run_in_threadpool(change_acronym_status, acronym, new_status)
+    except AcronymNotFoundError as e:
+        raise HTTPException(status_code=404, detail=msg.ACRONYM_NOT_FOUND.format(acronym=str(e))) from e
+    except AcronymStatusChangeError as e:
+        allowed_statuses = list(const.ACRONYM_STATUS_TRANSITIONS.get(e.current_status, ()))
+        detail = msg.ACRONYM_STATUS_CHANGE_NOT_ALLOWED.format(
+            acronym=e.acronym, status=e.current_status, new_status=new_status, allowed=allowed_statuses
+        )
+        raise HTTPException(status_code=409, detail=detail) from e
+    logger.info(f"Acronym {row.acronym!r} status changed: {previous_status} -> {row.status}")
+
+    cache_refreshed = await run_in_threadpool(invalidate_cache, [row.acronym])
+    # Without this, the next search would ask the LLM about the word only to find it turned off.
+    if row.status in const.ACRONYM_TURNED_OFF_STATUSES:
+        await run_in_threadpool(remember_llm_rejected, [row.acronym])
+    return AcronymStatusChangeResponse(
+        previous_status=previous_status, cache_refreshed=cache_refreshed, item=_to_acronym_item(row)
+    )
+
+
+def _to_acronym_item(row: AcronymMapping) -> AcronymItem:
+    return AcronymItem(
+        acronym=row.acronym,
+        expansions=row.expansions,
+        description=row.description,
+        status=row.status,
+        source=row.source,
+        created_by=row.created_by,
+        updated_by=row.updated_by,
+        created_at=row.created_at,
+        updated_at=row.updated_at,
     )
 
 

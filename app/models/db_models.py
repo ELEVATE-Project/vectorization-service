@@ -1,6 +1,5 @@
 from sqlalchemy import (
     BigInteger,
-    Boolean,
     CheckConstraint,
     Column,
     DateTime,
@@ -33,7 +32,11 @@ class AcronymMapping(Base):
         UniqueConstraint("acronym", name="uq_acronym"),
         # JSONB alone also accepts {}, "text" or null; expansions must be a list.
         CheckConstraint("jsonb_typeof(expansions) = 'array'", name="ck_acronym_expansions_array"),
-        Index("idx_acronym_active", "acronym", "is_active"),
+        CheckConstraint(
+            "status IN ('active', 'pending', 'inactive', 'rejected')", name="ck_acronym_status"
+        ),
+        CheckConstraint("source IN ('user', 'llm')", name="ck_acronym_source"),
+        Index("idx_acronym_status", "acronym", "status"),
     )
 
     # Auto-incrementing integer primary key.
@@ -43,7 +46,9 @@ class AcronymMapping(Base):
     acronym = Column(String(32), nullable=False)
     expansions = Column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
     description = Column(Text, nullable=True)
-    is_active = Column(Boolean, nullable=False, server_default=text("true"))
+    # Values in constants.py (STATUS_*, SOURCE_*).
+    status = Column(String(16), nullable=False, server_default=text("'active'"))
+    source = Column(String(16), nullable=False, server_default=text("'user'"))
     created_by = Column(String(64), nullable=False, server_default=text("'SYSTEM'"))
     updated_by = Column(String(64), nullable=False, server_default=text("'SYSTEM'"))
     created_at = Column(

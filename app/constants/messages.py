@@ -194,6 +194,17 @@ ACRONYM_UPLOAD_DB_ERROR = (
 
 
 # =============================================================================
+# Acronym list and admin status changes (GET /api/acronyms, PATCH /api/acronyms/{acronym}/status)
+# =============================================================================
+
+ACRONYM_STATUS_INVALID = "status must be one of {allowed}, got {status!r}"
+ACRONYM_NOT_FOUND = "acronym {acronym!r} does not exist"
+ACRONYM_STATUS_CHANGE_NOT_ALLOWED = (
+    "acronym {acronym!r} is {status} and cannot change to {new_status}; allowed: {allowed}"
+)
+
+
+# =============================================================================
 # Acronym search (POST /documents/search, acronym_info.method_description)
 # =============================================================================
 

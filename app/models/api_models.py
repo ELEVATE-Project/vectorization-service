@@ -395,7 +395,8 @@ class AcronymItem(BaseModel):
     acronym: str
     expansions: List[str]
     description: Optional[str] = None
-    is_active: bool
+    status: str = Field(..., description="active, pending (found by the LLM, not reviewed), inactive or rejected")
+    source: str = Field(..., description="user (bulk upload or seed CSV) or llm")
     created_by: str
     updated_by: str
     created_at: datetime
@@ -406,3 +407,14 @@ class AcronymListResponse(BaseModel):
     limit: int
     offset: int
     items: List[AcronymItem]
+
+class AcronymStatusChangeRequest(BaseModel):
+    status: str = Field(..., description="New status: active, inactive or rejected")
+
+
+class AcronymStatusChangeResponse(BaseModel):
+    previous_status: str
+    cache_refreshed: bool = Field(
+        ..., description="False: search may use the old status until its Redis entry expires"
+    )
+    item: AcronymItem = Field(..., description="The acronym after the change")

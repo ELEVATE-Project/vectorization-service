@@ -11,6 +11,19 @@ def set(key: str, value: str, ttl: int) -> None:
     redis_client.setex(key, ttl, value)
 
 
+def increment(key: str, ttl: int) -> int:
+    """Add 1 to the counter at `key` and return the new count.
+
+    A missing counter is created at 0 and Redis deletes it after `ttl` seconds, so the
+    count starts again. Both commands run as one, so the counter always has its TTL.
+    """
+    pipe = redis_client.pipeline()
+    pipe.set(key, 0, ex=ttl, nx=True)  # only if the key does not exist
+    pipe.incr(key)
+    _, count = pipe.execute()
+    return count
+
+
 def delete_many(keys: List[str]) -> None:
     """Batched delete: DEL takes multiple keys natively, so this is one
     round-trip for N keys instead of N. Empty list is a no-op."""

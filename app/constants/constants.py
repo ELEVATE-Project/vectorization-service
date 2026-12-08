@@ -15,6 +15,15 @@ ROLLBACK_REASON_OLD_VERSION_CLEANUP = "old version cleanup after replace"
 # (PATCH /metadata) must not set a key with this name.
 THEME_KEY = "theme"
 
+# Record status and source values, shared by any table that has these columns.
+# acronym_mapping uses them; they must match its ck_acronym_status / ck_acronym_source checks.
+STATUS_ACTIVE = "active"
+STATUS_PENDING = "pending"
+STATUS_INACTIVE = "inactive"
+STATUS_REJECTED = "rejected"
+SOURCE_USER = "user"
+SOURCE_LLM = "llm"
+
 
 # =============================================================================
 # Indexing status callbacks to the upload service (POST /documents with callback_url)
@@ -48,6 +57,34 @@ COMMONS_CALLBACK_REASON_MAX_CHARS = 2000
 # =============================================================================
 
 ACRONYM_CACHE_KEY_PREFIX = "acronym"
+
+ACRONYM_STATUSES = (STATUS_ACTIVE, STATUS_PENDING, STATUS_INACTIVE, STATUS_REJECTED)
+# Pending rows (found by the LLM, not yet reviewed) are used in search too.
+ACRONYM_SEARCHABLE_STATUSES = (STATUS_ACTIVE, STATUS_PENDING)
+# Admin status changes (PATCH /api/acronyms/{acronym}/status): current status -> the statuses
+# it may change to; any other change is refused. Rejected = the LLM was wrong about a pending row.
+ACRONYM_STATUS_TRANSITIONS = {
+    STATUS_PENDING: (STATUS_ACTIVE, STATUS_REJECTED),
+    STATUS_ACTIVE: (STATUS_INACTIVE,),
+    STATUS_INACTIVE: (STATUS_ACTIVE,),
+    STATUS_REJECTED: (STATUS_ACTIVE,),
+}
+# Statuses that turn an acronym off; search skips them and the LLM is not asked about them again.
+ACRONYM_TURNED_OFF_STATUSES = (STATUS_INACTIVE, STATUS_REJECTED)
+
+# LLM fallback: Redis key of a word the LLM said is not an acronym. Separate from
+# ACRONYM_CACHE_KEY_PREFIX, which search writes for every word not in the registry.
+ACRONYM_LLM_NEGATIVE_CACHE_KEY_PREFIX = "acronym_llm_negative"
+# LLM fallback: Redis counter of AI service calls, shared by all workers. Redis deletes it
+# 60 s after the first call, so the count starts again from 0.
+ACRONYM_LLM_CALL_COUNT_KEY = "acronym_llm_calls"
+ACRONYM_LLM_CALL_COUNT_WINDOW_SECONDS = 60
+# Shorter words are never candidates; one letter is too ambiguous to expand.
+ACRONYM_CANDIDATE_MIN_LETTERS = 2
+# The tool the LLM must call to give its answer.
+ACRONYM_LLM_TOOL_NAME = "report_acronym_expansions"
+# Cap on the answer length; a real answer for a few words is about 100 tokens.
+ACRONYM_LLM_MAX_TOKENS = 1024
 
 # ACRONYM_SEARCH_METHOD values: one text with the meanings written in, or one text per meaning.
 ACRONYM_SEARCH_METHOD_INLINE = "inline"
