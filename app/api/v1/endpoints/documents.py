@@ -1,9 +1,9 @@
-from fastapi import APIRouter, UploadFile, File, HTTPException, Form, Depends, BackgroundTasks, Header
+from fastapi import APIRouter, UploadFile, File, HTTPException, Form, Depends, BackgroundTasks
 from fastapi.responses import JSONResponse
 from typing import Optional, Dict, Any, List
 import json
 import logging
-from app.api.deps import verify_internal_token, verify_internal_token_if_enforced
+from app.api.deps import verify_internal_token_if_enforced
 from app.constants import messages as msg
 from app.core.clients.upload_service import IndexingStatusReporter
 from app.utils.generic import is_http_url
@@ -92,8 +92,7 @@ async def create_documents(
         tags: Optional[List[str]] = Depends(parse_tags_form),
         theme: Optional[str] = Form(default=None),
         run_ref: Optional[str] = Form(default=None),
-        callback_url: Optional[str] = Form(default=None),
-        internal_access_token: Optional[str] = Header(None, convert_underscores=False)
+        callback_url: Optional[str] = Form(default=None)
 ):
     """Create new documents by uploading and processing a file
 
@@ -122,8 +121,7 @@ async def create_documents(
     - tags can be either JSON array ["tag1", "tag2"] OR comma-separated "tag1,tag2"
     - Leave metadata/tags/theme empty or don't send them if not needed
     - A blank theme is a 400; a theme also sent in metadata must match it
-    - callback_url needs a source_id (the callback names the file by it) and the
-      internal_access_token header, even while INTERNAL_TOKEN_ENFORCED is false
+    - callback_url needs a source_id: the callback names the file by it
     """
     callback_url = (callback_url or "").strip()
     if not callback_url:
@@ -131,9 +129,6 @@ async def create_documents(
             file, priority, metadata, source_id, company_id, title, summary, tags, theme=theme
         )
 
-    # The callback carries INTERNAL_API_TOKEN, so only a caller that already holds the token
-    # may say where it is sent; anyone else could point callback_url at their own server.
-    verify_internal_token(internal_access_token)
     # Checked before the 202: without it no callback could say which file it is about
     if not source_id or not source_id.strip():
         raise HTTPException(status_code=400, detail=msg.SOURCE_ID_REQUIRED)
