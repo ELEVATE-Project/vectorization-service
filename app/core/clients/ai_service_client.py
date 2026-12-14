@@ -21,19 +21,23 @@ def chat(messages: List[Dict[str, str]], tools: List[Dict[str, Any]], tool_choic
     """
     request_id = str(uuid.uuid4())
     url = f"{settings.AI_SERVICE_BASE_URL.rstrip('/')}{endpoints.AI_SERVICE_CHAT_PATH}"
+    # Timeouts are also sent to the gateway, so it stops waiting for the provider when we do.
+    params = {
+        "max_tokens": const.ACRONYM_LLM_MAX_TOKENS,
+        "connect_timeout": timeout_seconds,
+        "read_timeout": timeout_seconds,
+    }
+    llm_temperature = settings.ACRONYM_LLM_TEMPERATURE.strip()
+    # Empty means not sent: Claude Haiku 5.5 and newer reject any request that has temperature.
+    if llm_temperature != "":
+        params["temperature"] = float(llm_temperature)
     payload = {
         "provider": settings.AI_SERVICE_PROVIDER,
         "model": settings.AI_SERVICE_MODEL,
         "messages": messages,
         "tools": tools,
         "tool_choice": tool_choice,
-        # Also sent to the gateway, so it stops waiting for the provider when we do.
-        "params": {
-            "temperature": 0,
-            "max_tokens": const.ACRONYM_LLM_MAX_TOKENS,
-            "connect_timeout": timeout_seconds,
-            "read_timeout": timeout_seconds,
-        },
+        "params": params,
         # Asks for reasoning off, as commons does: it only adds time for a short structured answer.
         # The AI service ignores this option today; it is sent so it works once supported.
         "provider_options": {"reasoning": {"max_tokens": 0}},
