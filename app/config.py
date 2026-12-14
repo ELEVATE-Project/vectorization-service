@@ -173,6 +173,8 @@ class Settings(BaseSettings):
     ACRONYM_LLM_TIMEOUT_SECONDS: float = float(os.getenv("ACRONYM_LLM_TIMEOUT_SECONDS", "5"))
     # Most full forms kept per acronym from one LLM answer.
     ACRONYM_LLM_MAX_EXPANSIONS: int = int(os.getenv("ACRONYM_LLM_MAX_EXPANSIONS", "3"))
+    # Sent to the AI service as temperature. Not set or empty: not sent
+    ACRONYM_LLM_TEMPERATURE: str = os.getenv("ACRONYM_LLM_TEMPERATURE", "")
     # Seconds a word the LLM said is not an acronym is not sent to it again. Long: answers rarely change.
     ACRONYM_LLM_NEGATIVE_CACHE_TTL: int = int(os.getenv("ACRONYM_LLM_NEGATIVE_CACHE_TTL", 604800))  # 7 days
     # Most AI service calls per minute, all workers together; over it, search goes on without the LLM.
@@ -274,6 +276,16 @@ class Settings(BaseSettings):
             raise ValueError(f"ACRONYM_LLM_TIMEOUT_SECONDS must be a finite number above 0, got {llm_timeout}")
         if self.ACRONYM_LLM_MAX_EXPANSIONS < 1:
             raise ValueError(f"ACRONYM_LLM_MAX_EXPANSIONS must be 1 or more, got {self.ACRONYM_LLM_MAX_EXPANSIONS}")
+        llm_temperature = self.ACRONYM_LLM_TEMPERATURE.strip()
+        if llm_temperature != "":
+            try:
+                temperature_value = float(llm_temperature)
+            except ValueError as e:
+                raise ValueError(f"ACRONYM_LLM_TEMPERATURE must be a number or empty, got {llm_temperature!r}") from e
+            if not (math.isfinite(temperature_value) and 0 <= temperature_value <= 2):
+                raise ValueError(
+                    f"ACRONYM_LLM_TEMPERATURE must be between 0 and 2, or empty, got {llm_temperature!r}"
+                )
         if self.ACRONYM_LLM_MAX_CALLS_PER_MINUTE < 1:
             raise ValueError(
                 f"ACRONYM_LLM_MAX_CALLS_PER_MINUTE must be 1 or more, got {self.ACRONYM_LLM_MAX_CALLS_PER_MINUTE}"

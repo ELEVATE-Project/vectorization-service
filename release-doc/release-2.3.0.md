@@ -65,6 +65,7 @@ When an upload, replace or upsert sends `metadata.markdown_url`, the service fet
 | `ACRONYM_LLM_ENABLED` | `false` | LLM fallback: ask the AI service about acronym candidates during search. Needs `CACHE_ENABLED=true`; the service does not start otherwise. |
 | `ACRONYM_LLM_TIMEOUT_SECONDS` | `5` | Longest time a search waits for the AI service. Must be above 0. |
 | `ACRONYM_LLM_MAX_EXPANSIONS` | `3` | Most full forms kept per acronym from one LLM answer. Must be 1 or more. |
+| `ACRONYM_LLM_TEMPERATURE` | empty | Temperature sent to the AI service, 0 to 2. Empty: not sent, so the model uses its own default. Keep empty for Claude Haiku 5.5 and newer: they reject any request that has temperature, so every LLM call fails. Set `0` for the most repeatable answers on models that accept it. |
 | `ACRONYM_LLM_NEGATIVE_CACHE_TTL` | `604800` | Seconds (7 days) a word the AI service called "not an acronym" is not sent to it again. Must be above 0. |
 | `ACRONYM_LLM_MAX_CALLS_PER_MINUTE` | `30` | Most AI service calls per minute, all workers and pods together (counted in Redis). Over it, or if Redis fails, search goes on without the LLM. Must be 1 or more. |
 | `AI_SERVICE_BASE_URL`, `AI_SERVICE_TOKEN`, `AI_SERVICE_TENANT_ID`, `AI_SERVICE_PROVIDER`, `AI_SERVICE_MODEL` | — | AI service gateway (the one commons uses). Required when `ACRONYM_LLM_ENABLED=true`; the service does not start if one is empty. |
@@ -100,6 +101,7 @@ The two blocks below hold the same keys and values. Use the JSON block for Vault
   "ACRONYM_CANDIDATE_ZIPF_THRESHOLD": "4.0",
   "ACRONYM_LLM_TIMEOUT_SECONDS": "5",
   "ACRONYM_LLM_MAX_EXPANSIONS": "3",
+  "ACRONYM_LLM_TEMPERATURE": "",
   "ACRONYM_LLM_NEGATIVE_CACHE_TTL": "604800",
   "ACRONYM_LLM_MAX_CALLS_PER_MINUTE": "30",
   "AI_SERVICE_BASE_URL": "<AI_SERVICE_BASE_URL>",
@@ -120,6 +122,7 @@ ACRONYM_LLM_ENABLED=false
 ACRONYM_CANDIDATE_ZIPF_THRESHOLD=4.0
 ACRONYM_LLM_TIMEOUT_SECONDS=5
 ACRONYM_LLM_MAX_EXPANSIONS=3
+ACRONYM_LLM_TEMPERATURE=
 ACRONYM_LLM_NEGATIVE_CACHE_TTL=604800
 ACRONYM_LLM_MAX_CALLS_PER_MINUTE=30
 AI_SERVICE_BASE_URL=<AI_SERVICE_BASE_URL>

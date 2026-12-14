@@ -245,6 +245,7 @@ sets `active` (and `source=user`), `is_active=false` sets `inactive` from any st
 | `ACRONYM_LLM_ENABLED` | `false` | LLM fallback: ask the AI service about candidates during search |
 | `ACRONYM_LLM_TIMEOUT_SECONDS` | `5` | Longest wait for the AI service |
 | `ACRONYM_LLM_MAX_EXPANSIONS` | `3` | Most full forms kept per acronym from the LLM |
+| `ACRONYM_LLM_TEMPERATURE` | empty | Temperature sent to the AI service (0 to 2); empty means not sent, needed for Claude Haiku 5.5 and newer |
 | `ACRONYM_LLM_NEGATIVE_CACHE_TTL` | `604800` | Seconds a word is not sent to the LLM again (7 days) |
 | `ACRONYM_LLM_MAX_CALLS_PER_MINUTE` | `30` | Most AI service calls per minute, all workers together |
 | `AI_SERVICE_BASE_URL`, `AI_SERVICE_TOKEN`, `AI_SERVICE_TENANT_ID`, `AI_SERVICE_PROVIDER`, `AI_SERVICE_MODEL` | — | AI service gateway; required when `ACRONYM_LLM_ENABLED=true` |
@@ -271,7 +272,8 @@ sets `active` (and `source=user`), `is_active=false` sets `inactive` from any st
 unknown, an expansion boost is below 1.0, a cache TTL is 0 or less,
 `ACRONYM_CANDIDATE_ZIPF_THRESHOLD` is 0 or less, `ACRONYM_LLM_ENABLED=true` with an
 empty `AI_SERVICE_*` value or with `CACHE_ENABLED=false`, `ACRONYM_LLM_TIMEOUT_SECONDS` is 0 or less,
-`ACRONYM_LLM_MAX_EXPANSIONS` or `ACRONYM_LLM_MAX_CALLS_PER_MINUTE` is below 1, `ACRONYM_BULK_UPLOAD_BATCH_SIZE` is
+`ACRONYM_LLM_MAX_EXPANSIONS` or `ACRONYM_LLM_MAX_CALLS_PER_MINUTE` is below 1,
+`ACRONYM_LLM_TEMPERATURE` is not empty and not a number from 0 to 2, `ACRONYM_BULK_UPLOAD_BATCH_SIZE` is
 outside 1 to 10000, or the `translations` table cannot be created.
 
 ## Database
